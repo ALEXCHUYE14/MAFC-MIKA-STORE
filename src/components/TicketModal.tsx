@@ -16,7 +16,7 @@ interface Props {
    Genera el HTML completo del ticket para impresora térmica 80mm.
    Sin <script> interno — React gestiona la llamada a print() desde el iframe.
 ───────────────────────────────────────────────────────────────────────────── */
-function buildTicketHTML(t: TicketData, tienda: TiendaConfig): string {
+function buildTicketHTML(t: TicketData, tienda: TiendaConfig, logoSrc: string | null): string {
   const fol   = folio(t.correlativo)
   const fecha = fechaLarga(t.fecha)
   const multilinea = (s: string) => escHTML(s).replace(/\r?\n/g, '<br>')
@@ -81,52 +81,63 @@ function buildTicketHTML(t: TicketData, tienda: TiendaConfig): string {
     width: 80mm;
     margin: 0 !important;
     padding: 0 !important;
-    /* Arial rinde mejor que Courier en térmicas: bordes más definidos */
+    /* Térmica: SOLO negro puro. Cualquier gris se imprime como puntos
+       (tramado) y se ve borroso/desteñido. */
     font-family: Arial, Helvetica, sans-serif;
-    font-size: 11px;
-    line-height: 1.45;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.4;
     color: #000;
     background: #fff;
+    -webkit-font-smoothing: none;
+    text-rendering: geometricPrecision;
   }
+  * { color: #000 !important; }
 
   /* ══ Contenedor principal ══ */
-  .tk { padding: 3mm 3.5mm 5mm; }
+  .tk { padding: 2mm 3mm 4mm; }
 
   /* ══ Cabecera ══ */
-  .hd { text-align: center; padding-bottom: 2.5mm; }
+  .hd { text-align: center; padding-bottom: 2mm; }
+  .logo {
+    display: block;
+    width: 40mm;
+    height: auto;
+    margin: 0 auto 2mm;
+    image-rendering: pixelated;
+  }
   .brand {
     font-family: 'Arial Black', Arial, sans-serif;
-    font-size: 23px;
+    font-size: 24px;
     font-weight: 900;
-    letter-spacing: -0.5px;
     line-height: 1;
     margin-bottom: 1.5mm;
   }
-  .addr { font-size: 9.5px; color: #444; line-height: 1.4; }
+  .addr { font-size: 11px; font-weight: 700; line-height: 1.35; }
   .doctype {
     display: inline-block;
     margin-top: 2mm;
-    font-size: 8px;
-    font-weight: 700;
+    font-size: 10px;
+    font-weight: 900;
     letter-spacing: 1px;
     text-transform: uppercase;
-    border: 1.5px solid #000;
+    border: 2px solid #000;
     padding: 0.8mm 3mm;
   }
 
   /* ══ Número de folio ══ */
-  .folio { text-align: center; padding: 2mm 0; }
-  .folio-lbl { font-size: 8px; color: #888; text-transform: uppercase; letter-spacing: 2.5px; }
+  .folio { text-align: center; padding: 1.5mm 0; }
+  .folio-lbl { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 2px; }
   .folio-num {
     font-family: 'Arial Black', Arial, sans-serif;
-    font-size: 21px;
+    font-size: 22px;
     font-weight: 900;
-    letter-spacing: 4px;
+    letter-spacing: 3px;
     line-height: 1.15;
   }
 
-  /* ══ Separadores ══ */
-  .dash  { border: none; border-top: 1px dashed #aaa; margin: 2mm 0; }
+  /* ══ Separadores (negros y sólidos: los punteados grises se pierden) ══ */
+  .dash  { border: none; border-top: 1.5px dashed #000; margin: 2mm 0; }
   .solid { border: none; border-top: 2px solid #000; margin: 1mm 0; }
 
   /* ══ Filas clave → valor ══ */
@@ -135,73 +146,73 @@ function buildTicketHTML(t: TicketData, tienda: TiendaConfig): string {
     justify-content: space-between;
     align-items: baseline;
     gap: 4px;
-    padding: 0.9mm 0;
-    font-size: 10.5px;
+    padding: 0.7mm 0;
+    font-size: 12px;
   }
-  .d { color: #555; }
-  .g { color: #1a6e38; font-weight: 700; }
+  .d { font-weight: 400; }
+  .g { font-weight: 900; }
 
   /* ══ Tabla de productos ══ */
   table  { width: 100%; border-collapse: collapse; margin: 1mm 0 0.5mm; }
   th {
-    font-size: 9px;
-    font-weight: 700;
+    font-size: 11px;
+    font-weight: 900;
     text-align: left;
-    padding-bottom: 2.5px;
+    padding-bottom: 2px;
     border-bottom: 2px solid #000;
   }
   th:last-child { text-align: right; }
-  td { font-size: 10.5px; vertical-align: top; padding: 2.5px 0; line-height: 1.4; }
+  td { font-size: 12px; vertical-align: top; padding: 2px 0; line-height: 1.35; }
   td.r { text-align: right; white-space: nowrap; padding-left: 5px; }
-  .sub { font-size: 9px; color: #666; margin-top: 0.8mm; }
+  .sub { font-size: 11px; font-weight: 400; margin-top: 0.5mm; }
 
   /* ══ Bloque de totales ══ */
   .totals { margin: 0.5mm 0 1mm; }
-  .row-sm { display: flex; justify-content: space-between; font-size: 10.5px; padding: 0.8mm 0; }
-  .row-sm .d { color: #555; }
+  .row-sm { display: flex; justify-content: space-between; font-size: 12px; padding: 0.6mm 0; }
+  .row-sm .d { font-weight: 400; }
   .total-big {
     display: flex;
     justify-content: space-between;
     align-items: baseline;
-    border-top: 2.5px solid #000;
-    padding-top: 2.5mm;
+    border-top: 3px solid #000;
+    padding-top: 2mm;
     margin-top: 1.5mm;
   }
   .total-big .lbl {
     font-family: 'Arial Black', Arial, sans-serif;
-    font-size: 14px;
+    font-size: 16px;
     font-weight: 900;
   }
   .total-big .amt {
     font-family: 'Arial Black', Arial, sans-serif;
-    font-size: 23px;
+    font-size: 24px;
     font-weight: 900;
   }
 
   /* ══ Método de pago ══ */
   .pay {
     font-family: 'Arial Black', Arial, sans-serif;
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 900;
   }
 
   /* ══ Pie de página ══ */
-  .footer { text-align: center; padding-top: 2.5mm; border-top: 1px dashed #bbb; margin-top: 3mm; }
+  .footer { text-align: center; padding-top: 2mm; border-top: 1.5px dashed #000; margin-top: 2.5mm; }
   .thanks {
     font-family: 'Arial Black', Arial, sans-serif;
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 900;
-    letter-spacing: 0.5px;
   }
-  .policy { font-size: 8.5px; color: #444; margin: 1.5mm 0 1mm; line-height: 1.55; }
-  .bfooter { font-size: 7.5px; color: #bbb; letter-spacing: 5px; margin-top: 2mm; }
-  .cut { text-align: center; font-size: 8px; color: #ccc; letter-spacing: 5px; margin-top: 4mm; }
+  .policy { font-size: 11px; font-weight: 700; margin: 1.5mm 0 1mm; line-height: 1.4; }
+  .bfooter { font-size: 10px; font-weight: 900; letter-spacing: 4px; margin-top: 1.5mm; }
+  .cut { text-align: center; font-size: 10px; letter-spacing: 4px; margin-top: 3mm; }
 </style>
 </head>
 <body>
 <div class="tk">
 
   <div class="hd">
+    ${logoSrc ? `<img class="logo" src="${escHTML(logoSrc)}" alt="">` : ''}
     <div class="brand">${escHTML(tienda.nombre)}</div>
     <div class="addr">${escHTML(tienda.direccion)}</div>
     ${contacto ? `<div class="addr">${contacto}</div>` : ''}
@@ -279,8 +290,48 @@ function buildTicketHTML(t: TicketData, tienda: TiendaConfig): string {
 const FRAME_ID   = '__urban7_print_frame'
 const PX_PER_MM  = 3.7795275591  // 96dpi estándar CSS
 
-function imprimirTicket(ticket: TicketData) {
+/* Convierte el logo a blanco y negro puro (1 bit) para la térmica:
+   los tonos claros (rosa) pasan a blanco y los oscuros (rojo) a negro.
+   Así la impresora no "trama" colores y el logo sale nítido. */
+function logoTermico(url: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+    const timer = setTimeout(() => resolve(null), 4000)
+    img.onload = () => {
+      clearTimeout(timer)
+      try {
+        const W = 384 // ancho real en puntos de un cabezal de 48mm a 203dpi
+        const H = Math.max(1, Math.round(img.naturalHeight * (W / img.naturalWidth)))
+        const c = document.createElement('canvas')
+        c.width = W; c.height = H
+        const ctx = c.getContext('2d')!
+        ctx.fillStyle = '#fff'
+        ctx.fillRect(0, 0, W, H)
+        ctx.drawImage(img, 0, 0, W, H)
+        const data = ctx.getImageData(0, 0, W, H)
+        const px = data.data
+        for (let i = 0; i < px.length; i += 4) {
+          const lum = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]
+          const v = lum < 150 ? 0 : 255
+          px[i] = px[i + 1] = px[i + 2] = v
+          px[i + 3] = 255
+        }
+        ctx.putImageData(data, 0, 0)
+        resolve(c.toDataURL('image/png'))
+      } catch {
+        resolve(null) // canvas bloqueado por CORS
+      }
+    }
+    img.onerror = () => { clearTimeout(timer); resolve(null) }
+    img.src = url
+  })
+}
+
+async function imprimirTicket(ticket: TicketData) {
   document.getElementById(FRAME_ID)?.remove()
+  const tienda = getTienda()
+  const logoSrc = await logoTermico(new URL(logoDe(tienda), location.href).href)
 
   const frame = document.createElement('iframe')
   frame.id    = FRAME_ID
@@ -335,7 +386,7 @@ function imprimirTicket(ticket: TicketData) {
   // Escribir HTML → dispara el evento 'load' del iframe
   const doc = frame.contentDocument!
   doc.open()
-  doc.write(buildTicketHTML(ticket, getTienda()))
+  doc.write(buildTicketHTML(ticket, tienda, logoSrc))
   doc.close()
 }
 
