@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { TIENDA } from '../lib/constants'
+import { useTienda } from '../context/TiendaContext'
+import { logoDe } from '../lib/tienda'
 
 interface Props {
   size?: number
@@ -8,12 +9,21 @@ interface Props {
 }
 
 /**
- * Logo de URBAN SEVEN. Renderiza /public/img/logo.png.
- * Si la imagen aún no existe, cae a una marca tipográfica con el dorsal 07,
+ * Logo de MIKA STORE. Renderiza el logo configurado en Ajustes (o el de fábrica).
+ * Si la imagen aún no existe, cae a una marca tipográfica con las iniciales MS,
  * de modo que la app nunca se ve rota durante el desarrollo.
  */
+function iniciales(nombre: string): string {
+  const p = nombre.trim().split(/\s+/).filter(Boolean)
+  return ((p[0]?.[0] ?? '') + (p[1]?.[0] ?? '')).toUpperCase() || 'MS'
+}
+
 export default function Logo({ size = 44, variant = 'light', className = '' }: Props) {
-  const [falló, setFalló] = useState(false)
+  const { tienda } = useTienda()
+  const src = logoDe(tienda)
+  // Se guarda la URL que falló: si el logo cambia, se vuelve a intentar
+  const [srcFallido, setSrcFallido] = useState<string | null>(null)
+  const falló = srcFallido === src
   const fg = variant === 'light' ? 'text-bone' : 'text-ink'
 
   if (falló) {
@@ -23,11 +33,11 @@ export default function Logo({ size = 44, variant = 'light', className = '' }: P
           className="grid place-items-center rounded-xl bg-ember text-ink font-display font-black"
           style={{ width: size, height: size, fontSize: size * 0.42 }}
         >
-          07
+          {iniciales(tienda.nombre)}
         </div>
         <span className={`font-display font-black tracking-tightest leading-none ${fg}`}
               style={{ fontSize: size * 0.42 }}>
-          URBAN<br />SEVEN
+          {tienda.nombre}
         </span>
       </div>
     )
@@ -35,9 +45,9 @@ export default function Logo({ size = 44, variant = 'light', className = '' }: P
 
   return (
     <img
-      src={TIENDA.logo}
-      alt={TIENDA.nombre}
-      onError={() => setFalló(true)}
+      src={src}
+      alt={tienda.nombre}
+      onError={() => setSrcFallido(src)}
       style={{ height: size, width: 'auto' }}
       className={`object-contain ${className}`}
     />

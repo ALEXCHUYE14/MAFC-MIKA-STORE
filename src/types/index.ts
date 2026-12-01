@@ -1,4 +1,4 @@
-// Tipos del dominio · URBAN SEVEN POS
+// Tipos del dominio · MIKA STORE POS
 
 export type MetodoPago = 'efectivo' | 'tarjeta' | 'yape'
 
@@ -56,6 +56,13 @@ export interface Caja {
   total_tarjeta: number
   total_yape: number
   num_ventas: number
+  total_ingresos?: number
+  total_egresos?: number
+  total_devoluciones?: number
+  devoluciones_efectivo?: number
+  monto_esperado?: number | null
+  diferencia?: number | null
+  nota_cierre?: string | null
   abierta_en: string
   cerrada_en: string | null
   created_at: string
@@ -77,6 +84,7 @@ export interface Venta {
   descuento_pct: number
   descuento_monto: number
   cliente_id: string | null
+  monto_devuelto?: number
   metodo_pago: MetodoPago
   monto_recibido: number | null
   vuelto: number | null
@@ -95,6 +103,8 @@ export interface DetalleVenta {
   cantidad: number
   precio_unitario: number
   subtotal_linea: number
+  cantidad_devuelta?: number
+  costo_unitario?: number | null
 }
 
 export interface VentaConDetalle extends Venta {
@@ -125,4 +135,36 @@ export interface TicketData {
   monto_recibido?: number | null
   vuelto?: number | null
   cajero?: string
+  /** Teléfono del cliente (para enviar el ticket por WhatsApp) */
+  cliente_telefono?: string | null
+}
+
+export type Rol = 'admin' | 'cajero'
+
+export interface Perfil {
+  user_id: string
+  email: string | null
+  nombre: string | null
+  rol: Rol
+  created_at: string
+}
+
+export interface MovimientoCaja {
+  id: string
+  caja_id: string
+  usuario_id: string
+  tipo: 'ingreso' | 'egreso' | 'devolucion'
+  metodo: string
+  monto: number
+  concepto: string
+  created_at: string
+}
+
+export interface Proveedor {
+  id: string
+  nombre: string
+  ruc: string | null
+  telefono: string | null
+  notas: string | null
+  created_at: string
 }

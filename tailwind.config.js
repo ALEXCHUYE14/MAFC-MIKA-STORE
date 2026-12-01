@@ -14,7 +14,7 @@ export default {
         stone:    'rgb(var(--stone) / <alpha-value>)',
         muted:    'rgb(var(--muted) / <alpha-value>)',
         ember:    'rgb(var(--ember) / <alpha-value>)',
-        'ember-muted': 'rgba(224,86,30,0.19)',
+        'ember-muted': 'rgb(var(--ember) / 0.19)',
         success:  'rgb(var(--success) / <alpha-value>)',
         'success-dim': 'rgba(42,112,72,0.13)',
         danger:   'rgb(var(--danger) / <alpha-value>)',
@@ -38,9 +38,9 @@ export default {
       boxShadow: {
         card:         '0 1px 3px 0 rgba(0,0,0,0.07), 0 1px 2px -1px rgba(0,0,0,0.05)',
         'card-hover': '0 6px 18px -4px rgba(0,0,0,0.12), 0 2px 6px -2px rgba(0,0,0,0.06)',
-        ember:        '0 8px 32px -8px rgba(224,86,30,0.50)',
-        'ember-sm':   '0 4px 16px -4px rgba(224,86,30,0.40)',
-        glow:         '0 0 0 3px rgba(224,86,30,0.18)',
+        ember:        '0 8px 32px -8px rgb(var(--ember) / 0.50)',
+        'ember-sm':   '0 4px 16px -4px rgb(var(--ember) / 0.40)',
+        glow:         '0 0 0 3px rgb(var(--ember) / 0.18)',
         'inner-top':  'inset 0 1px 0 rgba(255,255,255,0.8)'
       },
       keyframes: {

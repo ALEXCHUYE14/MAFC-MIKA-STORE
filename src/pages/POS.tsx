@@ -1,8 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useCaja } from '../context/CajaContext'
 import { useAuth } from '../context/AuthContext'
+import { usePerfil } from '../context/PerfilContext'
+import { useTienda } from '../context/TiendaContext'
+import { faltaFuncion, mensajeError, num } from '../lib/db'
 import { useToast } from '../components/Toast'
 import Modal from '../components/Modal'
 import QRScanner from '../components/QRScanner'
@@ -16,7 +19,12 @@ interface ClienteMinimo { id: string; nombre: string; telefono: string | null }
 export default function POS() {
   const { abierta, caja, cargando: cajaCargando, refrescar } = useCaja()
   const { user } = useAuth()
+  const { esAdmin, v5 } = usePerfil()
+  const { tienda } = useTienda()
   const { toast } = useToast()
+  const busquedaRef = useRef<HTMLInputElement>(null)
+  // Límite de descuento: solo aplica a cajeros cuando la migración v5 está activa
+  const descuentoMax = v5 && !esAdmin ? tienda.descuento_max_cajero : 99
 
   const [productos, setProductos]       = useState<Producto[]>([])
   const [busqueda, setBusqueda]         = useState('')
@@ -79,7 +87,9 @@ export default function POS() {
   )
   const base          = total / (1 + IGV_RATE)
   const igv           = total - base
-  const descuentoPct  = Math.min(Math.max(parseFloat(descuento) || 0, 0), 99)
+  const descuentoPedido = Math.max(parseFloat(descuento) || 0, 0)
+  const descuentoExcede = descuentoPedido > descuentoMax
+  const descuentoPct  = Math.min(descuentoPedido, descuentoMax, 99)
   const descuentoMonto = descuentoPct > 0
     ? Math.round(total * descuentoPct) / 100
     : 0
@@ -132,27 +142,61 @@ export default function POS() {
   }
 
   const procesarVenta = async () => {
-    if (!caja || carrito.length === 0) return
-    if (metodo === 'efectivo' && recibido && Number(recibido) < totalConDescuento) {
+    if (!caja || carrito.length === 0 || procesando) return
+    if (descuentoExcede) {
+      toast(`El descuento máximo permitido es ${descuentoMax}%`, 'error'); return
+    }
+    const montoRecibido = metodo === 'efectivo' && recibido ? Number(recibido) : null
+    if (montoRecibido !== null && (!Number.isFinite(montoRecibido) || montoRecibido < totalConDescuento)) {
       toast('El monto recibido es menor al total', 'error'); return
     }
     setProcesando(true)
 
     const items = carrito.map((i) => ({ producto_id: i.producto.id, cantidad: i.cantidad }))
+
+    // 1) Venta atómica (migración v5): descuento y cliente en una sola transacción
+    const v2 = await supabase.rpc('procesar_venta_v2', {
+      p_caja_id:        caja.id,
+      p_items:          items,
+      p_metodo_pago:    metodo,
+      p_monto_recibido: montoRecibido,
+      p_descuento_pct:  descuentoPct,
+      p_cliente_id:     clienteId || null
+    })
+
+    if (!v2.error) {
+      const r = v2.data as ResultadoVenta & { descuento_pct: number; descuento_monto: number }
+      finalizarVenta({
+        correlativo: r.correlativo, subtotal: num(r.subtotal), igv: num(r.igv), total: num(r.total),
+        vuelto: r.vuelto === null || r.vuelto === undefined ? null : num(r.vuelto),
+        descPct: num(r.descuento_pct), descMonto: num(r.descuento_monto), recibido: montoRecibido
+      })
+      return
+    }
+    if (!faltaFuncion(v2.error)) {
+      setProcesando(false); toast(mensajeError(v2.error), 'error')
+      // Otro dispositivo vendió la prenda: refresca el catálogo para mostrar el stock real
+      if (/stock|disponible/i.test(v2.error.message ?? '')) void cargar()
+      return
+    }
+
+    // 2) Compatibilidad sin migración v5.
+    //    Con descuento no se envía el monto recibido: la función original lo compara
+    //    contra el total SIN descuento y rechazaría el pago. El vuelto se calcula aquí.
     const { data, error } = await supabase.rpc('procesar_venta', {
       p_caja_id:        caja.id,
       p_items:          items,
       p_metodo_pago:    metodo,
-      p_monto_recibido: metodo === 'efectivo' && recibido ? Number(recibido) : null
+      p_monto_recibido: descuentoPct > 0 ? null : montoRecibido
     })
 
-    if (error) { setProcesando(false); toast(error.message, 'error'); return }
+    if (error) { setProcesando(false); toast(mensajeError(error), 'error'); return }
 
     const res = data as ResultadoVenta
-    let finalSubtotal    = res.subtotal
-    let finalIgv         = res.igv
-    let finalTotal       = res.total
-    let finalVuelto      = res.vuelto
+    let finalSubtotal    = num(res.subtotal)
+    let finalIgv         = num(res.igv)
+    let finalTotal       = num(res.total)
+    let finalVuelto: number | null = res.vuelto === null || res.vuelto === undefined ? null : num(res.vuelto)
     let finalDescPct     = 0
     let finalDescMonto   = 0
 
@@ -166,14 +210,14 @@ export default function POS() {
         toast('Venta registrada, pero el descuento no se aplicó: ' + de.message, 'error')
       } else if (dr) {
         const d = dr as { total: number; subtotal: number; igv: number; descuento_monto: number; vuelto: number | null }
-        finalSubtotal  = d.subtotal
-        finalIgv       = d.igv
-        finalTotal     = d.total
-        finalVuelto    = d.vuelto
+        finalSubtotal  = num(d.subtotal)
+        finalIgv       = num(d.igv)
+        finalTotal     = num(d.total)
         finalDescPct   = descuentoPct
-        finalDescMonto = d.descuento_monto
+        finalDescMonto = num(d.descuento_monto)
       }
     }
+    if (montoRecibido !== null) finalVuelto = Math.max(Math.round((montoRecibido - finalTotal) * 100) / 100, 0)
 
     // Vincular cliente si fue seleccionado (fallo no bloquea — la venta ya está registrada)
     if (clienteId) {
@@ -182,28 +226,74 @@ export default function POS() {
       if (ce) toast('Venta registrada. No se pudo vincular el cliente.', 'info')
     }
 
+    finalizarVenta({
+      correlativo: res.correlativo, subtotal: finalSubtotal, igv: finalIgv, total: finalTotal,
+      vuelto: finalVuelto, descPct: finalDescPct, descMonto: finalDescMonto, recibido: montoRecibido
+    })
+  }
+
+  function finalizarVenta(r: {
+    correlativo: number; subtotal: number; igv: number; total: number; vuelto: number | null
+    descPct: number; descMonto: number; recibido: number | null
+  }) {
     setProcesando(false)
     setTicket({
-      correlativo:     res.correlativo,
+      correlativo:     r.correlativo,
       fecha:           new Date().toISOString(),
       items:           carrito,
-      subtotal:        finalSubtotal,
-      igv:             finalIgv,
-      total:           finalTotal,
-      descuento_pct:   finalDescPct > 0 ? finalDescPct : undefined,
-      descuento_monto: finalDescMonto > 0 ? finalDescMonto : undefined,
+      subtotal:        r.subtotal,
+      igv:             r.igv,
+      total:           r.total,
+      descuento_pct:   r.descPct > 0 ? r.descPct : undefined,
+      descuento_monto: r.descMonto > 0 ? r.descMonto : undefined,
       metodo_pago:     metodo,
-      monto_recibido:  recibido ? Number(recibido) : null,
-      vuelto:          finalVuelto,
-      cajero:          user?.email
+      monto_recibido:  r.recibido,
+      vuelto:          r.vuelto,
+      cajero:          user?.email,
+      cliente_telefono: clientes.find((c) => c.id === clienteId)?.telefono ?? null
     })
+    // Actualiza el stock localmente en vez de volver a descargar todo el catálogo (ahorra Egress).
+    // La base de datos ya validó y descontó el stock real dentro de la transacción.
+    const vendidos = new Map(carrito.map((i) => [i.producto.id, i.cantidad]))
+    setProductos((ps) => ps
+      .map((p) => vendidos.has(p.id) ? { ...p, stock: p.stock - (vendidos.get(p.id) ?? 0) } : p)
+      .filter((p) => p.stock > 0))
     setCarrito([])
     setRecibido('')
     setDescuento('')
     setClienteId('')
     setCobroAbierto(false)
-    void cargar()
     void refrescar()
+  }
+
+  // ── Atajos de teclado ──────────────────────────────────────────────────
+  //  F2 buscar · F4 escáner · F9 cobrar · Enter en "Cobrar venta" confirma
+  const atajos = useCallback((e: KeyboardEvent) => {
+    if (!abierta) return
+    if (e.key === 'F2') { e.preventDefault(); busquedaRef.current?.focus(); busquedaRef.current?.select() }
+    else if (e.key === 'F4') { e.preventDefault(); if (!cobroAbierto) setEscaner(true) }
+    else if (e.key === 'F9') {
+      e.preventDefault()
+      if (!cobroAbierto && !escaner && !ticket && carrito.length > 0) abrirCobro()
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [abierta, cobroAbierto, escaner, ticket, carrito.length])
+
+  useEffect(() => {
+    window.addEventListener('keydown', atajos)
+    return () => window.removeEventListener('keydown', atajos)
+  }, [atajos])
+
+  // Lectora de códigos USB/Bluetooth: escribe el código y pulsa Enter en el buscador
+  const onBusquedaKey = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter') return
+    const q = busqueda.trim()
+    if (!q) return
+    e.preventDefault()
+    const exacto = productos.find((p) => p.codigo_qr.toLowerCase() === q.toLowerCase())
+    if (exacto) { agregar(exacto); toast(`+ ${exacto.nombre}`, 'ok'); setBusqueda(''); return }
+    if (filtrados.length === 1) { agregar(filtrados[0]); toast(`+ ${filtrados[0].nombre}`, 'ok'); setBusqueda(''); return }
+    void manejarScan(q).then(() => setBusqueda(''))
   }
 
   // ── Gate: sin caja abierta ──────────────────────────────────────────────
@@ -241,7 +331,7 @@ export default function POS() {
             <p className="eyebrow">Punto de venta</p>
             <h1 className="font-display font-black text-3xl tracking-tight text-bone">Vender</h1>
           </div>
-          <button onClick={() => setEscaner(true)} className="btn-primary !py-2.5 gap-2">
+          <button onClick={() => setEscaner(true)} className="btn-primary !py-2.5 gap-2" title="Escanear (F4)">
             <QrIcon /> Escanear
           </button>
         </div>
@@ -252,8 +342,10 @@ export default function POS() {
             width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" />
           </svg>
-          <input className="input pl-10" placeholder="Buscar prenda para agregar al carrito…"
-            value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
+          <input ref={busquedaRef} className="input pl-10 pr-14" placeholder="Buscar o escanear código y pulsar Enter…"
+            value={busqueda} onChange={(e) => setBusqueda(e.target.value)} onKeyDown={onBusquedaKey}
+            aria-label="Buscar prenda (atajo F2)" />
+          <kbd className="hidden sm:block absolute right-3 top-1/2 -translate-y-1/2 kbd">F2</kbd>
         </div>
 
         {/* Filtro por categoría */}
@@ -411,9 +503,10 @@ export default function POS() {
             <button
               onClick={abrirCobro}
               disabled={carrito.length === 0}
-              className="btn-primary w-full !py-3.5 mt-1 text-base font-black tracking-tight"
+              className="btn-primary w-full !py-3.5 mt-1 text-base font-black tracking-tight gap-2"
             >
               Cobrar {money(total)}
+              <kbd className="hidden sm:inline kbd kbd-on-accent">F9</kbd>
             </button>
           </div>
         </div>
@@ -425,8 +518,8 @@ export default function POS() {
       </Modal>
 
       {/* Modal de cobro */}
-      <Modal open={cobroAbierto} onClose={() => setCobroAbierto(false)} title="Cobrar venta" maxW="max-w-sm">
-        <div className="space-y-5">
+      <Modal open={cobroAbierto} onClose={() => { if (!procesando) setCobroAbierto(false) }} title="Cobrar venta" maxW="max-w-sm">
+        <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); void procesarVenta() }}>
           {/* Total con descuento */}
           <div className="text-center py-2">
             <p className="text-muted text-xs uppercase tracking-widest font-bold">Total a cobrar</p>
@@ -446,7 +539,7 @@ export default function POS() {
             <label className="label">Método de pago</label>
             <div className="grid grid-cols-3 gap-2">
               {METODOS_PAGO.map((m) => (
-                <button key={m.id}
+                <button key={m.id} type="button"
                   onClick={() => setMetodo(m.id as MetodoPago)}
                   className={`btn !py-2.5 text-sm font-semibold border transition-all
                     ${metodo === m.id
@@ -460,12 +553,15 @@ export default function POS() {
 
           {/* Descuento */}
           <div>
-            <label className="label">Descuento (%)</label>
+            <label className="label">
+              Descuento (%){descuentoMax < 99 && <span className="normal-case tracking-normal font-normal text-muted"> · máx. {descuentoMax}%</span>}
+            </label>
             <div className="relative">
               <input
                 className="input font-mono text-center pr-9"
                 type="number"
-                min="0" max="99" step="1"
+                min="0" max={descuentoMax} step="1"
+                aria-invalid={descuentoExcede}
                 value={descuento}
                 onChange={(e) => setDescuento(e.target.value)}
                 placeholder="0"
@@ -474,7 +570,11 @@ export default function POS() {
                 %
               </span>
             </div>
-            {descuentoPct > 0 && (
+            {descuentoExcede ? (
+              <p className="mt-1.5 px-0.5 text-xs text-danger font-semibold" role="alert">
+                Supera el máximo permitido ({descuentoMax}%). Pide autorización a un administrador.
+              </p>
+            ) : descuentoPct > 0 && (
               <div className="flex justify-between mt-1.5 px-0.5 text-xs text-warn font-mono font-semibold">
                 <span>Descuento aplicado</span>
                 <span>- {money(descuentoMonto)}</span>
@@ -505,6 +605,17 @@ export default function POS() {
               <input className="input font-mono text-xl text-center" type="number" min={0} step="0.10"
                 value={recibido} onChange={(e) => setRecibido(e.target.value)}
                 placeholder={totalConDescuento.toFixed(2)} autoFocus />
+              <div className="grid grid-cols-4 gap-1.5 mt-2">
+                {[
+                  { l: 'Exacto', v: Math.round(totalConDescuento * 100) / 100 },
+                  ...[20, 50, 100, 200].filter((b) => b > totalConDescuento).slice(0, 3).map((b) => ({ l: `S/ ${b}`, v: b }))
+                ].map((b) => (
+                  <button key={b.l} type="button" onClick={() => setRecibido(b.v.toFixed(2))}
+                    className="btn-ghost !py-1.5 !px-1 !text-[11px] font-mono">
+                    {b.l}
+                  </button>
+                ))}
+              </div>
               {recibido !== '' && (
                 <div className={`flex justify-between mt-2 px-1 font-mono text-sm font-bold
                   ${vuelto < 0 ? 'text-danger' : 'text-success'}`}>
@@ -515,11 +626,12 @@ export default function POS() {
             </div>
           )}
 
-          <button onClick={procesarVenta} disabled={procesando}
-            className="btn-primary w-full !py-3.5">
+          <button type="submit" disabled={procesando || descuentoExcede}
+            className="btn-primary w-full !py-3.5 gap-2">
             {procesando ? 'Procesando…' : `Cobrar ${money(totalConDescuento)}`}
+            {!procesando && <kbd className="hidden sm:inline kbd kbd-on-accent">Enter</kbd>}
           </button>
-        </div>
+        </form>
       </Modal>
 
       {/* Ticket */}

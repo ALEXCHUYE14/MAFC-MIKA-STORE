@@ -33,7 +33,7 @@ class RootErrorBoundary extends React.Component<
           boxSizing: 'border-box'
         }}>
           <div style={{ maxWidth: 560, margin: '3rem auto' }}>
-            <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.22em', textTransform: 'uppercase', color: '#E0561E', marginBottom: 12 }}>
+            <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.22em', textTransform: 'uppercase', color: '#B0161C', marginBottom: 12 }}>
               Error de aplicación
             </p>
             <h1 style={{ fontSize: '1.4rem', fontWeight: 900, marginBottom: 8 }}>
@@ -63,7 +63,7 @@ class RootErrorBoundary extends React.Component<
             <button
               style={{
                 padding: '0.75rem 1.5rem',
-                background: '#E0561E',
+                background: '#B0161C',
                 color: '#141312',
                 border: 'none',
                 borderRadius: 10,
@@ -85,13 +85,27 @@ class RootErrorBoundary extends React.Component<
 
 // Registrar SW: actualiza en segundo plano y fuerza recarga cuando hay
 // una nueva versión lista (evita que la caché sirva chunks obsoletos).
-registerSW({
-  immediate: true,
-  onNeedRefresh() {
-    // Nueva versión lista → recargar para que el nuevo SW tome control
-    window.location.reload()
-  }
+// El catálogo público (/c/...) no instala el service worker: los clientes que abren
+// el enlace solo descargan lo necesario para ver el catálogo.
+if (!window.location.pathname.startsWith('/c/')) {
+  registerSW({
+    immediate: true,
+    onNeedRefresh() {
+      // Nueva versión lista → recargar para que el nuevo SW tome control
+      window.location.reload()
+    }
+  })
+}
+
+// Tras publicar una nueva versión, una pantalla antigua puede pedir un archivo que ya no existe.
+// Se recarga una sola vez para obtener la versión nueva (evita la pantalla de error).
+window.addEventListener('vite:preloadError', (e) => {
+  if (sessionStorage.getItem('recarga-version')) return
+  sessionStorage.setItem('recarga-version', '1')
+  e.preventDefault()
+  window.location.reload()
 })
+window.setTimeout(() => sessionStorage.removeItem('recarga-version'), 10_000)
 
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
   <React.StrictMode>

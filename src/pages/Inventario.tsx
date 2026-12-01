@@ -5,6 +5,11 @@ import { useToast } from '../components/Toast'
 import Modal from '../components/Modal'
 import QRScanner from '../components/QRScanner'
 import ProductoForm from '../components/ProductoForm'
+import EtiquetasModal from '../components/EtiquetasModal'
+import CompraModal from '../components/CompraModal'
+import { usePerfil } from '../context/PerfilContext'
+import { descargarCSV, faltaFuncion, mensajeError } from '../lib/db'
+import { borrarImagen } from '../lib/imagen'
 import { money } from '../utils/format'
 import type { Producto, ProductoInput } from '../types'
 
@@ -50,8 +55,12 @@ function parsearCSV(texto: string): ProductoInput[] {
 
 export default function Inventario() {
   const { user } = useAuth()
+  const { esAdmin } = usePerfil()
   const { toast } = useToast()
   const [productos, setProductos] = useState<Producto[]>([])
+  const [etiquetas, setEtiquetas] = useState(false)
+  const [compra, setCompra]       = useState(false)
+  const [filtroCat, setFiltroCat] = useState('')
   const [cargando, setCargando]   = useState(true)
   const [busqueda, setBusqueda]   = useState('')
   const [escanerAbierto, setEscanerAbierto] = useState(false)
@@ -80,13 +89,27 @@ export default function Inventario() {
   }
   useEffect(() => { void cargar() }, [])
 
+  const categorias = useMemo(() => [...new Set(productos.map((p) => p.categoria))].sort(), [productos])
+
   const filtrados = useMemo(() => {
     const q = busqueda.trim().toLowerCase()
-    if (!q) return productos
-    return productos.filter((p) =>
+    let r = filtroCat ? productos.filter((p) => p.categoria === filtroCat) : productos
+    if (q) r = r.filter((p) =>
       [p.nombre, p.codigo_qr, p.categoria, p.color, p.talla].join(' ').toLowerCase().includes(q)
     )
-  }, [productos, busqueda])
+    return r
+  }, [productos, busqueda, filtroCat])
+
+  const exportar = () => {
+    if (productos.length === 0) { toast('No hay productos para exportar', 'info'); return }
+    // Mismas columnas que acepta la importación CSV
+    descargarCSV(
+      `inventario-${new Date().toISOString().slice(0, 10)}.csv`,
+      ['codigo_qr', 'nombre', 'categoria', 'talla', 'color', 'precio_compra', 'precio_venta', 'stock', 'stock_minimo'],
+      productos.map((p) => [p.codigo_qr, p.nombre, p.categoria, p.talla, p.color,
+        Number(p.precio_compra), Number(p.precio_venta), p.stock, p.stock_minimo])
+    )
+  }
 
   const bajoStock = productos.filter((p) => p.stock <= p.stock_minimo)
 
@@ -109,13 +132,22 @@ export default function Inventario() {
   const guardar = async (input: ProductoInput) => {
     setGuardando(true)
     if (form.tipo === 'editar') {
+      const anterior = form.producto.imagen_url
       const { error } = await supabase.from('productos').update(input).eq('id', form.producto.id)
-      if (error) toast(error.message, 'error')
-      else { toast('Prenda actualizada', 'ok'); setForm({ tipo: 'cerrado' }); void cargar() }
+      if (error) toast(mensajeError(error), 'error')
+      else {
+        toast('Prenda actualizada', 'ok'); setForm({ tipo: 'cerrado' }); void cargar()
+        // Libera almacenamiento: borra la foto reemplazada si ninguna otra prenda la usa
+        if (anterior && anterior !== input.imagen_url) {
+          const { count } = await supabase.from('productos')
+            .select('id', { count: 'exact', head: true }).eq('imagen_url', anterior)
+          if (count === 0) void borrarImagen(anterior)
+        }
+      }
     } else {
       const { error } = await supabase.from('productos').insert(input)
       if (error)
-        toast(error.code === '23505' ? 'Ya existe una prenda con ese código QR.' : error.message, 'error')
+        toast(error.code === '23505' ? 'Ya existe una prenda con ese código QR.' : mensajeError(error), 'error')
       else { toast('Prenda agregada al inventario', 'ok'); setForm({ tipo: 'cerrado' }); void cargar() }
     }
     setGuardando(false)
@@ -124,11 +156,21 @@ export default function Inventario() {
   const incrementarStock = async (p: Producto, delta: number) => {
     const stockAnterior = p.stock
     const nuevo = Math.max(0, stockAnterior + delta)
+    if (nuevo === stockAnterior) return
     // Optimistic update
     setProductos((xs) => xs.map((x) => x.id === p.id ? { ...x, stock: nuevo } : x))
 
+    // Ajuste atómico en la base (no pisa ventas simultáneas) — migración v5
+    const r = await supabase.rpc('ajustar_stock', { p_producto_id: p.id, p_delta: delta, p_motivo: 'ajuste_manual' })
+    if (!r.error) {
+      const real = Number(r.data)
+      if (Number.isFinite(real)) setProductos((xs) => xs.map((x) => x.id === p.id ? { ...x, stock: real } : x))
+      return
+    }
+    if (!faltaFuncion(r.error)) { toast(mensajeError(r.error), 'error'); void cargar(); return }
+
     const { error } = await supabase.from('productos').update({ stock: nuevo }).eq('id', p.id)
-    if (error) { toast(error.message, 'error'); void cargar(); return }
+    if (error) { toast(mensajeError(error), 'error'); void cargar(); return }
 
     // Log del ajuste (no bloquea UI si falla — solo avisa)
     if (user?.id) {
@@ -210,7 +252,7 @@ export default function Inventario() {
   }
 
   return (
-    <div className="space-y-5 max-w-4xl">
+    <div className="space-y-5">
 
       {/* ── Encabezado ── */}
       <div className="flex items-end justify-between gap-3 flex-wrap">
@@ -222,15 +264,28 @@ export default function Inventario() {
           <button onClick={abrirHistorial} className="btn-ghost !py-2.5 gap-2 !text-xs">
             <HistoryIcon /> Historial
           </button>
-          <button onClick={() => csvRef.current?.click()} className="btn-ghost !py-2.5 gap-2 !text-xs">
-            <UploadIcon /> CSV
+          <button onClick={exportar} className="btn-ghost !py-2.5 gap-2 !text-xs" title="Descargar para Excel">
+            <DownloadIcon /> Excel
           </button>
-          <button onClick={() => setEscanerAbierto(true)} className="btn-primary !py-2.5 gap-2">
-            <QrIcon /> Escanear
+          <button onClick={() => setEtiquetas(true)} className="btn-ghost !py-2.5 gap-2 !text-xs">
+            <TagIcon /> Etiquetas QR
           </button>
-          <button onClick={() => setForm({ tipo: 'nuevo' })} className="btn-ghost !py-2.5 gap-2">
-            <PlusIcon /> Agregar
-          </button>
+          {esAdmin && (
+            <>
+              <button onClick={() => csvRef.current?.click()} className="btn-ghost !py-2.5 gap-2 !text-xs">
+                <UploadIcon /> Importar CSV
+              </button>
+              <button onClick={() => setCompra(true)} className="btn-ghost !py-2.5 gap-2 !text-xs">
+                <TruckIcon /> Ingreso
+              </button>
+              <button onClick={() => setEscanerAbierto(true)} className="btn-primary !py-2.5 gap-2">
+                <QrIcon /> Escanear
+              </button>
+              <button onClick={() => setForm({ tipo: 'nuevo' })} className="btn-ghost !py-2.5 gap-2">
+                <PlusIcon /> Agregar
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -257,9 +312,22 @@ export default function Inventario() {
           onChange={(e) => setBusqueda(e.target.value)} />
       </div>
 
+      {categorias.length > 1 && (
+        <div className="flex gap-1.5 flex-wrap">
+          {['', ...categorias].map((cat) => (
+            <button key={cat || 'todas'} onClick={() => setFiltroCat(cat)}
+              className={`px-3 py-1 rounded-full text-xs font-semibold transition-all
+                ${filtroCat === cat ? 'bg-ember text-ink' : 'text-stone hover:text-bone'}`}
+              style={filtroCat === cat ? {} : { background: 'var(--c-surface-sm)', border: '1px solid var(--c-border)' }}>
+              {cat || 'Todas'}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* ── Lista ── */}
       {cargando ? (
-        <div className="grid sm:grid-cols-2 gap-3">
+        <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">
           {[...Array(4)].map((_, i) => <div key={i} className="card p-4 h-36 skeleton" />)}
         </div>
       ) : filtrados.length === 0 ? (
@@ -269,7 +337,7 @@ export default function Inventario() {
           </p>
         </div>
       ) : (
-        <div className="grid sm:grid-cols-2 gap-3">
+        <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">
           {filtrados.map((p) => {
             const critico = p.stock <= p.stock_minimo
             return (
@@ -309,9 +377,9 @@ export default function Inventario() {
                       <p className="font-semibold text-sm leading-tight truncate text-bone">{p.nombre}</p>
                       <p className="text-[10.5px] text-muted font-mono mt-0.5">{p.codigo_qr}</p>
                     </div>
-                    <p className="text-[10.5px] text-muted shrink-0 font-mono">
+                    {esAdmin && <p className="text-[10.5px] text-muted shrink-0 font-mono">
                       costo {money(p.precio_compra)}
-                    </p>
+                    </p>}
                   </div>
 
                   <div className="flex gap-1.5 flex-wrap">
@@ -324,22 +392,22 @@ export default function Inventario() {
                   <div className="flex items-center justify-between pt-2.5"
                     style={{ borderTop: '1px solid var(--c-divider)' }}>
                     <div className="flex items-center gap-1.5">
-                      <button onClick={() => incrementarStock(p, -1)}
+                      {esAdmin && <button onClick={() => incrementarStock(p, -1)}
                         className="btn-ghost !p-1.5 !rounded-lg" aria-label="Restar 1">
                         <MinusIcon />
-                      </button>
+                      </button>}
                       <div className="text-center w-14">
                         <span className={`font-mono font-black text-lg ${critico ? 'text-warn' : 'text-bone'}`}>
                           {p.stock}
                         </span>
                         <span className="text-[9px] text-muted block leading-none">en stock</span>
                       </div>
-                      <button onClick={() => incrementarStock(p, +1)}
+                      {esAdmin && <button onClick={() => incrementarStock(p, +1)}
                         className="btn-ghost !p-1.5 !rounded-lg" aria-label="Sumar 1">
                         <PlusSmIcon />
-                      </button>
+                      </button>}
                     </div>
-                    <div className="flex gap-1">
+                    {esAdmin && <div className="flex gap-1">
                       <button onClick={() => setForm({ tipo: 'editar', producto: p })}
                         className="btn-ghost !p-2 !rounded-lg" aria-label="Editar">
                         <EditIcon />
@@ -349,7 +417,7 @@ export default function Inventario() {
                         aria-label="Dar de baja">
                         <TrashIcon />
                       </button>
-                    </div>
+                    </div>}
                   </div>
                 </div>
               </div>
@@ -422,6 +490,10 @@ export default function Inventario() {
         </div>
       </Modal>
 
+      <EtiquetasModal open={etiquetas} onClose={() => setEtiquetas(false)} productos={productos} />
+      <CompraModal open={compra} onClose={() => setCompra(false)} productos={productos}
+        onHecho={() => { setCompra(false); void cargar() }} />
+
       {/* ── Modal Historial ── */}
       <Modal open={historialModal} onClose={() => setHistorialModal(false)}
         title="Historial de ajustes" maxW="max-w-lg">
@@ -480,3 +552,6 @@ function EditIcon()    { return <svg width="15" height="15" viewBox="0 0 24 24" 
 function TrashIcon()   { return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg> }
 function UploadIcon()  { return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" /></svg> }
 function HistoryIcon() { return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 3v5h5" /><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8" /></svg> }
+function DownloadIcon() { return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg> }
+function TagIcon()      { return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8Z" /><circle cx="7.5" cy="7.5" r="1.5" /></svg> }
+function TruckIcon()    { return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M1 3h15v13H1zM16 8h4l3 3v5h-7z" /><circle cx="5.5" cy="18.5" r="2.5" /><circle cx="18.5" cy="18.5" r="2.5" /></svg> }

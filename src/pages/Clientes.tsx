@@ -2,6 +2,9 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { supabase } from '../lib/supabase'
 import { useToast } from '../components/Toast'
 import Modal from '../components/Modal'
+import ClienteDetalleModal from '../components/ClienteDetalleModal'
+import { usePerfil } from '../context/PerfilContext'
+import { descargarCSV, mensajeError } from '../lib/db'
 import type { Cliente } from '../types'
 
 type FormMode =
@@ -17,6 +20,8 @@ export default function Clientes() {
   const [form, setForm]           = useState<FormMode>({ tipo: 'cerrado' })
   const [guardando, setGuardando] = useState(false)
   const [borrandoId, setBorrandoId] = useState<string | null>(null)
+  const [detalle, setDetalle] = useState<Cliente | null>(null)
+  const { esAdmin } = usePerfil()
 
   // Form fields
   const [fNombre,   setFNombre]   = useState('')
@@ -55,14 +60,22 @@ export default function Clientes() {
     setForm({ tipo: 'editar', cliente: c })
   }
 
+  const exportar = () => {
+    if (clientes.length === 0) { toast('No hay clientes para exportar', 'info'); return }
+    descargarCSV(`clientes-${new Date().toISOString().slice(0, 10)}.csv`,
+      ['Nombre', 'Teléfono', 'Correo', 'Notas', 'Registrado'],
+      clientes.map((c) => [c.nombre, c.telefono, c.email, c.notas, c.created_at.slice(0, 10)]))
+  }
+
   const guardar = async () => {
-    if (!fNombre.trim()) return
+    if (!fNombre.trim()) { toast('El nombre es obligatorio', 'error'); return }
+    if (fEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fEmail.trim())) { toast('Correo no válido', 'error'); return }
     setGuardando(true)
     const payload = {
-      nombre:   fNombre.trim(),
-      telefono: fTelefono.trim() || null,
-      email:    fEmail.trim() || null,
-      notas:    fNotas.trim() || null
+      nombre:   fNombre.trim().slice(0, 100),
+      telefono: fTelefono.trim().slice(0, 30) || null,
+      email:    fEmail.trim().slice(0, 120) || null,
+      notas:    fNotas.trim().slice(0, 500) || null
     }
     if (form.tipo === 'editar') {
       const { error } = await supabase
@@ -84,12 +97,12 @@ export default function Clientes() {
     setBorrandoId(id)
     const { error } = await supabase.from('clientes').delete().eq('id', id)
     setBorrandoId(null)
-    if (error) toast(error.message, 'error')
+    if (error) toast(mensajeError(error), 'error')
     else { toast('Cliente eliminado', 'ok'); void cargar() }
   }
 
   return (
-    <div className="max-w-2xl space-y-5">
+    <div className="max-w-4xl space-y-5">
 
       {/* ── Encabezado ── */}
       <div className="flex items-end justify-between gap-3 flex-wrap">
@@ -97,9 +110,12 @@ export default function Clientes() {
           <p className="eyebrow">CRM básico</p>
           <h1 className="font-display font-black text-3xl tracking-tight text-bone">Clientes</h1>
         </div>
-        <button onClick={abrirNuevo} className="btn-ghost !py-2.5 gap-2">
-          <PlusIcon /> Nuevo cliente
-        </button>
+        <div className="flex gap-2">
+          <button onClick={exportar} className="btn-ghost !py-2.5 !text-xs">Excel</button>
+          <button onClick={abrirNuevo} className="btn-ghost !py-2.5 gap-2">
+            <PlusIcon /> Nuevo cliente
+          </button>
+        </div>
       </div>
 
       {/* ── KPI ── */}
@@ -143,18 +159,18 @@ export default function Clientes() {
               {/* Avatar */}
               <div className="w-10 h-10 rounded-xl grid place-items-center shrink-0
                               bg-ember/10 text-ember font-bold text-base select-none">
-                {c.nombre[0].toUpperCase()}
+                {(c.nombre.trim()[0] ?? '?').toUpperCase()}
               </div>
 
-              <div className="min-w-0 flex-1">
-                <p className="font-semibold text-sm text-bone">{c.nombre}</p>
+              <button type="button" onClick={() => setDetalle(c)} className="min-w-0 flex-1 text-left" title="Ver historial">
+                <p className="font-semibold text-sm text-bone hover:text-ember transition-colors">{c.nombre}</p>
                 <p className="text-[11px] text-muted mt-0.5">
                   {[c.telefono, c.email].filter(Boolean).join(' · ') || 'Sin datos de contacto'}
                 </p>
                 {c.notas && (
                   <p className="text-[10.5px] text-muted/70 mt-0.5 italic truncate">{c.notas}</p>
                 )}
-              </div>
+              </button>
 
               <div className="flex gap-1 shrink-0">
                 <button onClick={() => abrirEditar(c)}
@@ -162,17 +178,19 @@ export default function Clientes() {
                   aria-label="Editar cliente">
                   <EditIcon />
                 </button>
-                <button onClick={() => eliminar(c.id)}
+                {esAdmin && <button onClick={() => eliminar(c.id)}
                   disabled={borrandoId === c.id}
                   className="btn-ghost !p-2 !rounded-lg text-danger hover:bg-danger/10"
                   aria-label="Eliminar cliente">
                   <TrashIcon />
-                </button>
+                </button>}
               </div>
             </div>
           ))}
         </div>
       )}
+
+      <ClienteDetalleModal cliente={detalle} onClose={() => setDetalle(null)} />
 
       {/* ── Modal ── */}
       <Modal

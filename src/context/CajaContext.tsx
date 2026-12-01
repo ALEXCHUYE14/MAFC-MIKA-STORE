@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from './AuthContext'
+import { faltaFuncion, mensajeError } from '../lib/db'
 import type { Caja } from '../types'
 
 interface CajaCtx {
@@ -8,7 +9,7 @@ interface CajaCtx {
   cargando: boolean
   abierta: boolean
   abrirCaja: (montoInicial: number) => Promise<{ error: string | null }>
-  cerrarCaja: (montoFinal?: number) => Promise<{ error: string | null }>
+  cerrarCaja: (montoFinal?: number, nota?: string) => Promise<{ error: string | null }>
   refrescar: () => Promise<void>
 }
 
@@ -97,7 +98,7 @@ export function CajaProvider({ children }: { children: ReactNode }) {
         await refrescar()
         return { error: null }
       }
-      return { error: error.message }
+      return { error: mensajeError(error) }
     }
     const nueva = data as Caja
     setCaja(nueva)
@@ -105,13 +106,21 @@ export function CajaProvider({ children }: { children: ReactNode }) {
     return { error: null }
   }
 
-  const cerrarCaja = async (montoFinal?: number) => {
+  const cerrarCaja = async (montoFinal?: number, nota?: string) => {
     if (!caja) return { error: 'No hay caja abierta' }
-    const { error } = await supabase.rpc('cerrar_caja', {
+    // Cierre con arqueo (migración v5); si no existe, se usa el cierre original
+    let { error } = await supabase.rpc('cerrar_caja_v2', {
       p_caja_id: caja.id,
-      p_monto_final: montoFinal ?? null
+      p_monto_contado: montoFinal ?? null,
+      p_nota: nota?.trim() || null
     })
-    if (error) return { error: error.message }
+    if (error && faltaFuncion(error)) {
+      ;({ error } = await supabase.rpc('cerrar_caja', {
+        p_caja_id: caja.id,
+        p_monto_final: montoFinal ?? null
+      }))
+    }
+    if (error) return { error: mensajeError(error) }
     setCaja(null)
     guardarCache(null)
     return { error: null }

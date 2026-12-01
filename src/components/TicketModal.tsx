@@ -1,5 +1,7 @@
 import Modal from './Modal'
-import { TIENDA } from '../lib/constants'
+import { useTienda } from '../context/TiendaContext'
+import { escHTML, getTienda, logoDe, type TiendaConfig } from '../lib/tienda'
+import { enlaceWhatsApp, enlaceWhatsAppLibre } from '../lib/db'
 import { money, fechaLarga, folio } from '../utils/format'
 import { generarTicketPDF } from '../utils/pdf'
 import type { TicketData } from '../types'
@@ -14,15 +16,20 @@ interface Props {
    Genera el HTML completo del ticket para impresora térmica 80mm.
    Sin <script> interno — React gestiona la llamada a print() desde el iframe.
 ───────────────────────────────────────────────────────────────────────────── */
-function buildTicketHTML(t: TicketData): string {
+function buildTicketHTML(t: TicketData, tienda: TiendaConfig): string {
   const fol   = folio(t.correlativo)
   const fecha = fechaLarga(t.fecha)
+  const multilinea = (s: string) => escHTML(s).replace(/\r?\n/g, '<br>')
+  const contacto = [
+    tienda.ruc      ? `RUC ${escHTML(tienda.ruc)}` : '',
+    tienda.telefono ? `Tel. ${escHTML(tienda.telefono)}` : ''
+  ].filter(Boolean).join('&nbsp;&middot;&nbsp;')
 
   const itemsHTML = t.items.map(({ producto, cantidad }) => `
     <tr>
       <td>
-        <b>${cantidad}&times;</b>&nbsp;${producto.nombre}
-        <div class="sub">${producto.talla}&nbsp;&middot;&nbsp;${producto.color}&nbsp;&middot;&nbsp;${money(producto.precio_venta)}&nbsp;c/u</div>
+        <b>${cantidad}&times;</b>&nbsp;${escHTML(producto.nombre)}
+        <div class="sub">${escHTML(producto.talla)}&nbsp;&middot;&nbsp;${escHTML(producto.color)}&nbsp;&middot;&nbsp;${money(producto.precio_venta)}&nbsp;c/u</div>
       </td>
       <td class="r"><b>${money(producto.precio_venta * cantidad)}</b></td>
     </tr>`).join('')
@@ -32,7 +39,7 @@ function buildTicketHTML(t: TicketData): string {
     : ''
 
   const cajeroHTML = t.cajero
-    ? `<div class="row"><span class="d">Cajero</span><span>${t.cajero}</span></div>`
+    ? `<div class="row"><span class="d">Cajero</span><span>${escHTML(t.cajero)}</span></div>`
     : ''
 
   const reciboHTML = t.monto_recibido != null
@@ -195,8 +202,9 @@ function buildTicketHTML(t: TicketData): string {
 <div class="tk">
 
   <div class="hd">
-    <div class="brand">URBAN SEVEN</div>
-    <div class="addr">${TIENDA.direccion}</div>
+    <div class="brand">${escHTML(tienda.nombre)}</div>
+    <div class="addr">${escHTML(tienda.direccion)}</div>
+    ${contacto ? `<div class="addr">${contacto}</div>` : ''}
     <div><span class="doctype">Boleta de venta interna</span></div>
   </div>
 
@@ -245,12 +253,9 @@ function buildTicketHTML(t: TicketData): string {
   ${vueltoHTML}
 
   <div class="footer">
-    <div class="thanks">&iexcl;GRACIAS&nbsp;POR&nbsp;TU&nbsp;COMPRA!</div>
-    <div class="policy">
-      Cambios dentro de 7 d&iacute;as con este ticket.<br>
-      Solo aplica para productos sin uso.
-    </div>
-    <div class="bfooter">URBAN&nbsp;&middot;&nbsp;SEVEN&nbsp;&middot;&nbsp;07</div>
+    ${tienda.ticket_mensaje.trim() ? `<div class="thanks">${escHTML(tienda.ticket_mensaje.toUpperCase())}</div>` : ''}
+    ${tienda.ticket_politica.trim() ? `<div class="policy">${multilinea(tienda.ticket_politica)}</div>` : ''}
+    <div class="bfooter">${escHTML(tienda.nombre)}</div>
   </div>
 
   <div class="cut">&#8213;&nbsp;&#8213;&nbsp;&#8213;&nbsp;&#8213;&nbsp;&#8213;&nbsp;&#8213;</div>
@@ -330,7 +335,7 @@ function imprimirTicket(ticket: TicketData) {
   // Escribir HTML → dispara el evento 'load' del iframe
   const doc = frame.contentDocument!
   doc.open()
-  doc.write(buildTicketHTML(ticket))
+  doc.write(buildTicketHTML(ticket, getTienda()))
   doc.close()
 }
 
@@ -338,7 +343,12 @@ function imprimirTicket(ticket: TicketData) {
    Componente modal del ticket
 ───────────────────────────────────────────────────────────────────────────── */
 export default function TicketModal({ open, onClose, ticket }: Props) {
+  const { tienda } = useTienda()
   if (!ticket) return null
+  const contacto = [
+    tienda.ruc      ? `RUC ${tienda.ruc}` : '',
+    tienda.telefono ? `Tel. ${tienda.telefono}` : ''
+  ].filter(Boolean).join(' · ')
 
   return (
     <Modal open={open} onClose={onClose} title="Venta registrada" maxW="max-w-sm">
@@ -352,9 +362,10 @@ export default function TicketModal({ open, onClose, ticket }: Props) {
         >
           {/* Cabecera */}
           <div className="t-center">
-            <TicketLogo />
-            <div className="t-brand">{TIENDA.nombre}</div>
-            <div className="t-small">{TIENDA.direccion}</div>
+            <TicketLogo src={logoDe(tienda)} alt={tienda.nombre} />
+            <div className="t-brand">{tienda.nombre}</div>
+            <div className="t-small">{tienda.direccion}</div>
+            {contacto && <div className="t-small">{contacto}</div>}
             <div className="t-small" style={{ marginTop: 3, fontWeight: 700, fontSize: 9 }}>
               Boleta de venta interna
             </div>
@@ -456,15 +467,18 @@ export default function TicketModal({ open, onClose, ticket }: Props) {
           {/* Footer */}
           <hr className="t-hr" />
           <div className="t-center t-small" style={{ paddingBottom: 6 }}>
-            <div className="t-bold" style={{ fontSize: 11, letterSpacing: 0.5 }}>
-              ¡GRACIAS POR TU COMPRA!
-            </div>
-            <div style={{ marginTop: 3, color: '#666', lineHeight: 1.5, fontSize: 8.5 }}>
-              Cambios dentro de 7 días con este ticket.<br />
-              Solo aplica para productos sin uso.
-            </div>
+            {tienda.ticket_mensaje.trim() && (
+              <div className="t-bold" style={{ fontSize: 11, letterSpacing: 0.5 }}>
+                {tienda.ticket_mensaje.toUpperCase()}
+              </div>
+            )}
+            {tienda.ticket_politica.trim() && (
+              <div style={{ marginTop: 3, color: '#666', lineHeight: 1.5, fontSize: 8.5, whiteSpace: 'pre-line' }}>
+                {tienda.ticket_politica}
+              </div>
+            )}
             <div style={{ marginTop: 6, letterSpacing: 5, fontSize: 7.5, color: '#bbb' }}>
-              URBAN · SEVEN · 07
+              {tienda.nombre}
             </div>
           </div>
         </div>
@@ -478,6 +492,13 @@ export default function TicketModal({ open, onClose, ticket }: Props) {
             <PdfIcon /> Ticket PDF
           </button>
         </div>
+        <a
+          href={enlaceWhatsApp(ticket.cliente_telefono, textoTicket(ticket, tienda.nombre)) ?? enlaceWhatsAppLibre(textoTicket(ticket, tienda.nombre))}
+          target="_blank" rel="noopener noreferrer"
+          className="btn-ghost w-full gap-2"
+        >
+          <WhatsIcon /> Enviar por WhatsApp
+        </a>
         <button onClick={onClose} className="btn-ghost w-full">Nueva venta</button>
       </div>
     </Modal>
@@ -485,16 +506,44 @@ export default function TicketModal({ open, onClose, ticket }: Props) {
 }
 
 /* ── Sub-componentes ── */
-function TicketLogo() {
+function TicketLogo({ src, alt }: { src: string; alt: string }) {
   return (
     <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 3 }}>
       <img
-        src={TIENDA.logo}
-        alt={TIENDA.nombre}
+        key={src}
+        src={src}
+        alt={alt}
         className="t-logo"
         onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none' }}
       />
     </div>
+  )
+}
+
+/** Resumen del ticket en texto plano para WhatsApp */
+function textoTicket(t: TicketData, nombreTienda: string): string {
+  const lineas = t.items.map(({ producto, cantidad }) =>
+    `• ${cantidad} × ${producto.nombre} (${producto.talla}) — ${money(producto.precio_venta * cantidad)}`)
+  return [
+    `*${nombreTienda}*`,
+    `Ticket N° ${folio(t.correlativo)} · ${fechaLarga(t.fecha)}`,
+    '',
+    ...lineas,
+    '',
+    ...(t.descuento_monto ? [`Descuento: − ${money(t.descuento_monto)}`] : []),
+    `*Total: ${money(t.total)}*`,
+    `Pago: ${t.metodo_pago}`,
+    '',
+    '¡Gracias por tu compra!'
+  ].join('\n')
+}
+
+function WhatsIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M3 21l1.65-3.8A9 9 0 1 1 7.8 20.3L3 21Z" />
+      <path d="M9 10a.5.5 0 0 0 1 0V9a.5.5 0 0 0-1 0v1Zm0 0a5 5 0 0 0 5 5m0 0h1a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1Z" />
+    </svg>
   )
 }
 

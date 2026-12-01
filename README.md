@@ -1,6 +1,6 @@
-# URBAN SEVEN · CRM + POS
+# MIKA STORE · CRM + POS
 
-Sistema de punto de venta y gestión de inventario para **URBAN SEVEN**
+Sistema de punto de venta y gestión de inventario para **MIKA STORE**
 (Urb. San José, jirón H, 176 — Piura). PWA mobile-first construida con
 **React 18 + TypeScript + Vite + Tailwind CSS + Supabase**.
 
@@ -46,11 +46,19 @@ Diseño de autor **"Dorsal 07"**: negro cálido, hueso y acento _ember_
 
 ### 1. Base de datos (Supabase)
 
-1. Entra al panel de tu proyecto Supabase → **SQL Editor**.
-2. Copia y ejecuta **todo** el contenido de [`sql/schema.sql`](./sql/schema.sql).
-   - Crea tablas (`productos`, `cajas`, `ventas`, `detalle_ventas`),
-     políticas RLS, triggers y las funciones RPC.
-   - Inserta 4 productos de ejemplo (puedes borrarlos luego).
+En Supabase → **SQL Editor → New query**, ejecuta los archivos **en este orden**
+(pega todo el contenido y pulsa **Run**; espera el mensaje *Success* antes del siguiente):
+
+| Paso | Archivo | Cuándo |
+|------|---------|--------|
+| 1 | [`sql/schema.sql`](./sql/schema.sql) | **Solo si la base está vacía** (proyecto nuevo). Si el sistema ya vendía, sáltalo. |
+| 2 | [`sql/migration_v5_pro.sql`](./sql/migration_v5_pro.sql) | Siempre. Incluye v2, v3 y v4 (no hace falta ejecutarlas). Roles, devoluciones, arqueo, compras y seguridad. |
+| 3 | [`sql/migration_v6_catalogo_web.sql`](./sql/migration_v6_catalogo_web.sql) | Siempre, después del paso 2. Catálogo web con enlace público. |
+| 4 | [`sql/migration_v7_permisos.sql`](./sql/migration_v7_permisos.sql) | Siempre, al final. Da a la app acceso a las tablas (corrige *"permission denied for table"* en proyectos nuevos de Supabase). |
+
+- Nunca ejecutes `schema.sql` **después** de la v5: devolvería las funciones a su versión anterior.
+- Los pasos 2 y 3 se pueden repetir sin dañar datos.
+- Los usuarios que existan al ejecutar la v5 quedan como **administradores**; los nuevos, como **cajeros**.
 
 ### 2. Crear el usuario de la tienda
 
@@ -111,7 +119,7 @@ urban-seven-pos/
 ├── src/
 │   ├── components/
 │   │   ├── Layout.tsx         # navegación lateral (desktop) e inferior (móvil)
-│   │   ├── Logo.tsx           # logo con fallback al numeral 07
+│   │   ├── Logo.tsx           # logo con fallback a las iniciales MS
 │   │   ├── Modal.tsx          # modal / bottom-sheet
 │   │   ├── ProductoForm.tsx   # alta y edición de prendas
 │   │   ├── QRScanner.tsx      # escáner de cámara
@@ -168,4 +176,4 @@ urban-seven-pos/
 
 ---
 
-© 2026 URBAN SEVEN · Viste la ciudad con actitud.
+© 2026 MIKA STORE · Moda que se siente tuya.

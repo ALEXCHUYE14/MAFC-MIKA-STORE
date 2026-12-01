@@ -1,10 +1,10 @@
-// Constantes de marca y negocio · URBAN SEVEN
+// Constantes de marca y negocio · MIKA STORE
 
 export const TIENDA = {
-  nombre: 'URBAN SEVEN',
-  direccion: 'Urb. San José, jirón H, 176 - Piura',
+  nombre: 'MIKA STORE',
+  direccion: 'Av. Cayetano Heredia 307 (Mercado de Catacaos)',
   whatsappSoporte: 'https://wa.me/51924996961',
-  logo: '/img/logo.png'
+  logo: '/img/logo-mika.png'
 } as const
 
 export const IGV_RATE = 0.18

@@ -1,12 +1,12 @@
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
-import { TIENDA } from '../lib/constants'
+import { getTienda } from '../lib/tienda'
 import { money, fechaLarga, folio } from './format'
 import type { Caja, TicketData, VentaConDetalle } from '../types'
 
 const C = {
   ink:     [20, 19, 18]    as [number, number, number],
-  ember:   [224, 86, 30]   as [number, number, number],
+  ember:   [176, 22, 36]   as [number, number, number],
   success: [42, 112, 72]   as [number, number, number],
   stone:   [120, 116, 108] as [number, number, number],
   line:    [220, 216, 208] as [number, number, number]
@@ -17,6 +17,7 @@ export function generarReporteDiarioPDF(
   ventas: VentaConDetalle[],
   cajeroEmail: string
 ): void {
+  const tienda = getTienda()
   const doc = new jsPDF({ unit: 'mm', format: 'a4' })
   const W = doc.internal.pageSize.getWidth()
   const M = 16
@@ -29,16 +30,12 @@ export function generarReporteDiarioPDF(
   doc.setTextColor(244, 241, 234)
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(22)
-  doc.text(TIENDA.nombre, M, 17)
+  doc.text(tienda.nombre, M, 17)
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(9)
   doc.setTextColor(168, 162, 150)
-  doc.text(TIENDA.direccion, M, 24)
+  doc.text(tienda.direccion, M, 24)
   doc.text('Reporte de cierre de caja', M, 29)
-  doc.setTextColor(244, 241, 234)
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(28)
-  doc.text('07', W - M, 22, { align: 'right' })
 
   let y = 46
 
@@ -58,6 +55,19 @@ export function generarReporteDiarioPDF(
     ['Monto inicial', money(caja.monto_inicial)],
     ['N° de ventas',  String(caja.num_ventas)]
   ]
+  const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x : 0 }
+  if (n(caja.total_ingresos) > 0)     meta.push(['Ingresos de efectivo', money(n(caja.total_ingresos))])
+  if (n(caja.total_egresos) > 0)      meta.push(['Egresos de efectivo', '- ' + money(n(caja.total_egresos))])
+  if (n(caja.total_devoluciones) > 0) meta.push(['Devoluciones', '- ' + money(n(caja.total_devoluciones))])
+  const esperado = n(caja.monto_inicial) + n(caja.total_efectivo) + n(caja.total_ingresos)
+    - n(caja.total_egresos) - n(caja.devoluciones_efectivo)
+  meta.push(['Efectivo esperado', money(esperado)])
+  if (caja.monto_final !== null && caja.monto_final !== undefined) {
+    const dif = n(caja.monto_final) - esperado
+    meta.push(['Efectivo contado', money(n(caja.monto_final))])
+    meta.push(['Diferencia', Math.abs(dif) < 0.005 ? 'Cuadra exacto' : `${dif > 0 ? 'Sobrante' : 'Faltante'} ${money(Math.abs(dif))}`])
+  }
+  if (caja.nota_cierre) meta.push(['Nota', caja.nota_cierre.slice(0, 80)])
   doc.setFontSize(9)
   meta.forEach(([k, v]) => {
     doc.setFont('helvetica', 'normal'); doc.setTextColor(...C.stone)
@@ -113,7 +123,7 @@ export function generarReporteDiarioPDF(
   const pageH = doc.internal.pageSize.getHeight()
   doc.setFontSize(8); doc.setTextColor(...C.stone)
   doc.text(
-    `Generado el ${fechaLarga(new Date().toISOString())} · ${TIENDA.nombre}`,
+    `Generado el ${fechaLarga(new Date().toISOString())} · ${tienda.nombre}`,
     M, pageH - 10
   )
 
@@ -121,6 +131,7 @@ export function generarReporteDiarioPDF(
 }
 
 export function generarTicketPDF(t: TicketData): void {
+  const tienda = getTienda()
   // Altura dinámica: líneas de descuento añaden espacio extra
   const lineH  = 4.2
   const extraH = (t.descuento_pct && t.descuento_pct > 0) ? 5 : 0
@@ -134,12 +145,12 @@ export function generarTicketPDF(t: TicketData): void {
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(16)
   doc.setTextColor(...C.ink)
-  doc.text(TIENDA.nombre, W / 2, y, { align: 'center' })
+  doc.text(tienda.nombre, W / 2, y, { align: 'center' })
   y += 5
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(7.5)
   doc.setTextColor(...C.stone)
-  doc.text(TIENDA.direccion, W / 2, y, { align: 'center' })
+  doc.text(tienda.direccion, W / 2, y, { align: 'center' })
   y += 4
   doc.text(`Ticket N° ${folio(t.correlativo)}`, W / 2, y, { align: 'center' })
   y += 3.5
@@ -226,12 +237,12 @@ export function generarTicketPDF(t: TicketData): void {
   y += 5
   doc.setFontSize(8)
   doc.setFont('helvetica', 'bold')
-  doc.text('¡Gracias por tu compra!', W / 2, y, { align: 'center' })
+  doc.text(tienda.ticket_mensaje.trim() || '¡Gracias por tu compra!', W / 2, y, { align: 'center' })
   y += 4
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(6.5)
   doc.setTextColor(...C.stone)
-  doc.text('Vuelve pronto · URBAN SEVEN 07', W / 2, y, { align: 'center' })
+  doc.text(tienda.nombre, W / 2, y, { align: 'center' })
 
   doc.save(`ticket-${folio(t.correlativo)}.pdf`)
 }

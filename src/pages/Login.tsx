@@ -1,173 +1,278 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { TIENDA } from '../lib/constants'
+import { useTienda } from '../context/TiendaContext'
+import { logoDe } from '../lib/tienda'
+
+const MODULOS = [
+  { n: '01', t: 'Venta',    d: 'Escáner QR, lector físico o cámara' },
+  { n: '02', t: 'Caja',     d: 'Apertura y cierre por turno' },
+  { n: '03', t: 'Reportes', d: 'Tickets 80 mm e informes PDF' }
+] as const
 
 export default function Login() {
   const { signIn } = useAuth()
-  const navigate   = useNavigate()
+  const { tienda } = useTienda()
+  const logo = logoDe(tienda)
+  const navigate = useNavigate()
+
   const [email,    setEmail]    = useState('')
   const [password, setPassword] = useState('')
   const [error,    setError]    = useState<string | null>(null)
   const [cargando, setCargando] = useState(false)
   const [verPass,  setVerPass]  = useState(false)
+  const [mayus,    setMayus]    = useState(false)
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault()
+    if (cargando) return
     setError(null)
     setCargando(true)
-    const { error } = await signIn(email.trim(), password)
-    setCargando(false)
-    if (error) setError(error)
-    else navigate('/')
+    try {
+      const { error } = await signIn(email.trim(), password)
+      if (error) {
+        setError(error)
+        setCargando(false)
+      } else {
+        navigate('/')
+      }
+    } catch {
+      setError('No se pudo conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.')
+      setCargando(false)
+    }
+  }
+
+  const detectarMayus = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (typeof e.getModifierState === 'function') setMayus(e.getModifierState('CapsLock'))
   }
 
   return (
-    <div className="min-h-screen flex bg-ink">
+    <div className="min-h-screen grid lg:grid-cols-[1.08fr_1fr] bg-ink">
 
-      <div className="flex-1 grid lg:grid-cols-2">
+      {/* ═══════════ Panel de marca (siempre oscuro) ═══════════ */}
+      <aside className="login-brand hidden lg:flex flex-col justify-between relative overflow-hidden px-14 py-12">
+        <div className="login-bg"    aria-hidden="true"
+          style={tienda.logo_url ? { backgroundImage: `url("${tienda.logo_url}")` } : undefined} />
+        <div className="login-shade" aria-hidden="true" />
+        <div className="login-grain" aria-hidden="true" />
 
-        {/* Panel izquierdo — identidad de marca con logo de fondo */}
-        <div className="hidden lg:flex relative items-center justify-center overflow-hidden"
-          style={{ borderRight: '1px solid rgba(255,255,255,0.08)' }}>
-
-          {/* Logo como imagen de fondo */}
-          <img
-            src="/img/logo.png"
-            alt=""
-            aria-hidden="true"
-            className="absolute inset-0 w-full h-full object-cover select-none pointer-events-none"
-          />
-          {/* Overlay oscuro para mantener legibilidad del texto */}
-          <div className="absolute inset-0"
-            style={{ background: 'linear-gradient(135deg, rgba(20,19,18,0.82) 0%, rgba(14,13,12,0.78) 100%)' }} />
-
-          <span className="jersey-number absolute -right-6 -bottom-20 select-none"
-            style={{ fontSize: '22rem', color: 'transparent',
-              WebkitTextStroke: '2px rgba(244,241,234,0.05)' }}>
-            07
-          </span>
-          <div className="relative z-10 px-12 max-w-md">
-            <p className="eyebrow mb-5">Tienda de ropa urbana · Piura</p>
-            <h1 className="font-display font-black text-6xl leading-[0.92] tracking-tighter"
-              style={{ color: '#F4F1EA' }}>
-              VISTE<br />LA CIUDAD<br />
-              <span className="text-ember">CON ACTITUD.</span>
-            </h1>
-            <p className="mt-7 text-sm leading-relaxed max-w-sm"
-              style={{ color: '#A8A296' }}>
-              Sistema de gestión y punto de venta. Inventario con escáner QR dual,
-              control de caja y tickets profesionales en un solo lugar.
-            </p>
-
-            {/* Features */}
-            <div className="mt-8 space-y-2">
-              {['Escáner QR · Lector físico · Cámara', 'Control de caja por turno', 'Tickets 80mm e informes PDF'].map((f) => (
-                <div key={f} className="flex items-center gap-2.5">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
-                    stroke="#E0561E" strokeWidth="2.5">
-                    <path d="M20 6 9 17l-5-5" />
-                  </svg>
-                  <span className="text-sm" style={{ color: '#A8A296' }}>{f}</span>
-                </div>
-              ))}
+        {/* Cabecera */}
+        <header className="relative z-10 flex items-center justify-between login-rise" style={{ animationDelay: '40ms' }}>
+          <div className="flex items-center gap-3.5">
+            <img src={logo} alt="" className="h-11 w-11 rounded-full object-cover"
+              style={{ boxShadow: '0 0 0 1px rgba(244,241,234,0.12)' }} />
+            <div className="leading-tight">
+              <p className="font-display font-extrabold text-[15px] tracking-[0.02em] text-[#F4F1EA]">{tienda.nombre}</p>
+              <p className="text-[12px] text-[#8C877D]">Sistema de gestión · POS</p>
             </div>
+          </div>
+          <Reloj />
+        </header>
+
+        {/* Módulos + pie */}
+        <div className="relative z-10 login-rise" style={{ animationDelay: '200ms' }}>
+          <ul className="grid grid-cols-3 border-t border-white/10">
+            {MODULOS.map((m, i) => (
+              <li key={m.n} className={`pt-5 pr-5 ${i > 0 ? 'pl-5 border-l border-white/10' : ''}`}>
+                <p className="font-mono text-[11px] text-[#F3A1B5]">{m.n}</p>
+                <p className="mt-2 font-display font-bold text-[15px] text-[#F4F1EA]">{m.t}</p>
+                <p className="mt-1 text-[13px] leading-snug text-[#8C877D]">{m.d}</p>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-10 flex items-center justify-between text-[11.5px] text-[#6B675F]">
+            <span>{tienda.direccion}</span>
+            <span>© {new Date().getFullYear()} {tienda.nombre}</span>
+          </div>
+        </div>
+      </aside>
+
+      {/* ═══════════ Panel de acceso ═══════════ */}
+      <main className="relative flex flex-col min-h-screen px-6 sm:px-12 py-8">
+
+        {/* Barra superior */}
+        <div className="flex items-center lg:hidden">
+          <div className="flex items-center gap-3">
+            <img src={logo} alt="" className="h-9 w-9 rounded-full object-cover" />
+            <span className="font-display font-extrabold text-sm tracking-[0.02em] text-bone">{tienda.nombre}</span>
           </div>
         </div>
 
-        {/* Panel derecho — formulario */}
-        <div className="flex items-center justify-center p-4 sm:p-8">
-          <div className="w-full max-w-sm">
+        {/* Formulario */}
+        <div className="flex-1 flex items-center justify-center py-10">
+          <div className="w-full max-w-[380px]">
 
-            {/* Tarjeta premium */}
-            <div className="rounded-2xl px-8 py-10" style={{
-              background: 'var(--c-card)',
-              border: '1px solid var(--c-border)',
-              boxShadow: '0 20px 56px -12px rgba(0,0,0,0.14), 0 4px 14px -4px rgba(0,0,0,0.06), 0 1px 0 0 rgba(255,255,255,0.6) inset'
-            }}>
+            <div className="login-rise" style={{ animationDelay: '80ms' }}>
+              <h2 className="font-display font-extrabold text-[2rem] leading-[1.1] tracking-[-0.025em] text-bone">
+                Inicia sesión
+              </h2>
+              <p className="mt-2.5 text-[15px] leading-relaxed text-stone">
+                Ingresa con tu cuenta del equipo para abrir caja y empezar a vender.
+              </p>
+            </div>
 
-              <div className="mb-8">
-                <p className="eyebrow mb-2">Acceso al sistema</p>
-                <h2 className="font-display font-extrabold text-3xl tracking-tight text-bone">
-                  Inicia sesión
-                </h2>
-                <p className="text-muted text-sm mt-1.5">
-                  Usa tu cuenta del equipo {TIENDA.nombre}.
-                </p>
-              </div>
-
-              <form onSubmit={onSubmit} className="space-y-4">
-                <div>
-                  <label className="label" htmlFor="email">Correo electrónico</label>
+            <form onSubmit={onSubmit} className="mt-9 space-y-5 login-rise" style={{ animationDelay: '160ms' }}>
+              <div>
+                <label htmlFor="email" className="block text-[13px] font-semibold text-bone mb-2">
+                  Correo electrónico
+                </label>
+                <div className="login-field">
+                  <span className="login-field-icon" aria-hidden="true"><IconMail /></span>
                   <input
-                    id="email" type="email" autoComplete="email" required
-                    className="input" placeholder="tucorreo@urbanseven.pe"
-                    value={email} onChange={(e) => setEmail(e.target.value)}
+                    id="email" name="email" type="email" inputMode="email"
+                    autoComplete="email" autoCapitalize="none" spellCheck={false}
+                    required autoFocus disabled={cargando}
+                    className="login-input" placeholder="tucorreo@ejemplo.com"
+                    value={email}
+                    onChange={(e) => { setEmail(e.target.value); if (error) setError(null) }}
+                    aria-invalid={!!error}
+                    aria-describedby={error ? 'login-error' : undefined}
                   />
                 </div>
+              </div>
 
-                <div>
-                  <label className="label" htmlFor="password">Contraseña</label>
-                  <div className="relative">
-                    <input
-                      id="password" type={verPass ? 'text' : 'password'}
-                      autoComplete="current-password" required
-                      className="input pr-12" placeholder="••••••••"
-                      value={password} onChange={(e) => setPassword(e.target.value)}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setVerPass((v) => !v)}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 p-2 text-muted hover:text-bone transition-colors"
-                      aria-label="Ver contraseña"
-                    >
-                      {verPass ? <EyeOff /> : <Eye />}
-                    </button>
-                  </div>
+              <div>
+                <label htmlFor="password" className="block text-[13px] font-semibold text-bone mb-2">
+                  Contraseña
+                </label>
+                <div className="login-field">
+                  <span className="login-field-icon" aria-hidden="true"><IconLock /></span>
+                  <input
+                    id="password" name="password" type={verPass ? 'text' : 'password'}
+                    autoComplete="current-password" required disabled={cargando}
+                    className="login-input !pr-12" placeholder="Tu contraseña"
+                    value={password}
+                    onChange={(e) => { setPassword(e.target.value); if (error) setError(null) }}
+                    onKeyDown={detectarMayus}
+                    onKeyUp={detectarMayus}
+                    onBlur={() => setMayus(false)}
+                    aria-invalid={!!error}
+                    aria-describedby={error ? 'login-error' : mayus ? 'login-mayus' : undefined}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setVerPass((v) => !v)}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 h-9 w-9 grid place-items-center rounded-lg
+                               text-muted hover:text-bone transition-colors focus-visible:outline-none
+                               focus-visible:ring-2 focus-visible:ring-ember/40"
+                    aria-label={verPass ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                    aria-pressed={verPass}
+                  >
+                    {verPass ? <IconEyeOff /> : <IconEye />}
+                  </button>
                 </div>
+                {mayus && (
+                  <p id="login-mayus" className="mt-2 flex items-center gap-1.5 text-[12.5px] text-warn animate-fade-in">
+                    <IconAlert size={14} /> Bloq Mayús está activado
+                  </p>
+                )}
+              </div>
 
+              <div aria-live="assertive" className="empty:hidden">
                 {error && (
-                  <div className="rounded-xl px-4 py-3 text-sm text-bone animate-slide-up"
-                    style={{ background: 'rgba(194,69,47,0.12)', border: '1px solid rgba(194,69,47,0.3)' }}>
-                    {error}
+                  <div id="login-error" role="alert"
+                    className="flex items-start gap-2.5 rounded-xl px-3.5 py-3 text-[13.5px] leading-snug text-danger animate-slide-up"
+                    style={{ background: 'rgb(var(--danger) / 0.08)', boxShadow: 'inset 0 0 0 1px rgb(var(--danger) / 0.22)' }}>
+                    <span className="mt-px shrink-0"><IconAlert size={16} /></span>
+                    <span>{error}</span>
                   </div>
                 )}
+              </div>
 
-                <button type="submit" disabled={cargando} className="btn-primary w-full !py-3.5 !text-base mt-1">
-                  {cargando ? 'Ingresando…' : 'Ingresar'}
-                </button>
-              </form>
+              <button type="submit" disabled={cargando} className="login-submit group" aria-busy={cargando}>
+                {cargando ? (
+                  <>
+                    <Spinner />
+                    <span>Verificando…</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Ingresar</span>
+                    <span className="transition-transform duration-200 group-hover:translate-x-0.5"><IconArrow /></span>
+                  </>
+                )}
+              </button>
+            </form>
 
-              <p className="mt-8 text-center text-sm text-muted">
-                ¿Problemas para acceder?{' '}
+            <div className="mt-8 pt-6 border-t login-rise" style={{ borderColor: 'var(--c-divider)', animationDelay: '240ms' }}>
+              <p className="text-[13.5px] leading-relaxed text-stone">
+                ¿Olvidaste tu contraseña o necesitas una cuenta?{' '}
                 <a
                   href={TIENDA.whatsappSoporte}
                   target="_blank" rel="noopener noreferrer"
-                  className="text-ember font-semibold hover:underline"
+                  className="font-semibold text-bone underline decoration-ember/60 decoration-2 underline-offset-[5px]
+                             hover:decoration-ember transition-colors"
                 >
-                  Contactar soporte
+                  Escríbenos por WhatsApp
                 </a>
               </p>
             </div>
           </div>
         </div>
-      </div>
+
+        {/* Pie */}
+        <p className="flex items-center justify-center lg:justify-start gap-2 text-[12px] text-muted">
+          <IconShield /> Acceso exclusivo para personal autorizado
+        </p>
+      </main>
     </div>
   )
 }
 
-function Eye() {
+/* ───────── Reloj de turno (hora de Lima) ───────── */
+function Reloj() {
+  const [ahora, setAhora] = useState(() => new Date())
+  useEffect(() => {
+    const id = window.setInterval(() => setAhora(new Date()), 15_000)
+    return () => window.clearInterval(id)
+  }, [])
+
+  let hora = '', fecha = ''
+  try {
+    hora  = new Intl.DateTimeFormat('es-PE', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Lima' }).format(ahora)
+    fecha = new Intl.DateTimeFormat('es-PE', { weekday: 'short', day: '2-digit', month: 'short', timeZone: 'America/Lima' }).format(ahora)
+  } catch {
+    hora = ahora.toTimeString().slice(0, 5)
+  }
+
   return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
-      <circle cx="12" cy="12" r="3" />
-    </svg>
+    <div className="text-right leading-tight">
+      <p className="font-mono text-[15px] font-medium text-[#F4F1EA] tabular-nums">{hora}</p>
+      <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#A8A296]">{fecha.replace(/\./g, '')}</p>
+    </div>
   )
 }
-function EyeOff() {
+
+/* ───────── Iconos (trazo 1.75, 18px) ───────── */
+const sv = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.75, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
+
+function IconMail() {
+  return <svg width="18" height="18" viewBox="0 0 24 24" {...sv}><rect x="3" y="5" width="18" height="14" rx="2.5" /><path d="m4 7 8 6 8-6" /></svg>
+}
+function IconLock() {
+  return <svg width="18" height="18" viewBox="0 0 24 24" {...sv}><rect x="4.5" y="10.5" width="15" height="10" rx="2.5" /><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" /></svg>
+}
+function IconEye() {
+  return <svg width="18" height="18" viewBox="0 0 24 24" {...sv}><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="2.75" /></svg>
+}
+function IconEyeOff() {
+  return <svg width="18" height="18" viewBox="0 0 24 24" {...sv}><path d="M10 5.7A9.6 9.6 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a15.6 15.6 0 0 1-2.4 3.1M6.4 6.9C3.9 8.6 2.5 12 2.5 12s3.5 6.5 9.5 6.5a9.4 9.4 0 0 0 4.3-1M3 3l18 18M9.9 9.9a2.75 2.75 0 0 0 3.9 3.9" /></svg>
+}
+function IconArrow() {
+  return <svg width="18" height="18" viewBox="0 0 24 24" {...sv} strokeWidth={2}><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+}
+function IconAlert({ size = 16 }: { size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" {...sv} strokeWidth={2}><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5M12 16.2v.3" /></svg>
+}
+function IconShield() {
+  return <svg width="14" height="14" viewBox="0 0 24 24" {...sv}><path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6L12 3Z" /><path d="m9 12 2 2 4-4" /></svg>
+}
+function Spinner() {
   return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M9.9 4.2A10.9 10.9 0 0 1 12 4c6.5 0 10 7 10 7a13.2 13.2 0 0 1-2.16 2.9M6.6 6.6A13.2 13.2 0 0 0 2 11s3.5 7 10 7a10.9 10.9 0 0 0 4.1-.8M1 1l22 22M9.5 9.5a3 3 0 0 0 4.2 4.2" />
+    <svg width="18" height="18" viewBox="0 0 24 24" className="animate-spin" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2.5" />
+      <path d="M21 12a9 9 0 0 0-9-9" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
     </svg>
   )
 }

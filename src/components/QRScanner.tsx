@@ -76,7 +76,7 @@ export default function QRScanner({ onScan, onClose, cooldown = 1500 }: Props) {
               <span className="absolute -top-px -right-px w-7 h-7 border-t-4 border-r-4 border-ember rounded-tr-lg" />
               <span className="absolute -bottom-px -left-px w-7 h-7 border-b-4 border-l-4 border-ember rounded-bl-lg" />
               <span className="absolute -bottom-px -right-px w-7 h-7 border-b-4 border-r-4 border-ember rounded-br-lg" />
-              <div className="absolute inset-x-0 h-0.5 bg-ember/80 shadow-[0_0_12px_2px_rgba(224,86,30,0.7)] animate-scan-line" />
+              <div className="absolute inset-x-0 h-0.5 bg-ember/80 shadow-[0_0_12px_2px_rgb(var(--ember)/0.7)] animate-scan-line" />
             </div>
           </div>
         )}

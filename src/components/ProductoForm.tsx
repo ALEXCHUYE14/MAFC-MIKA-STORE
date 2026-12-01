@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react'
-import { supabase } from '../lib/supabase'
 import { useToast } from './Toast'
+import { comprimirImagen, subirImagen } from '../lib/imagen'
 import QRScanner from './QRScanner'
 import { CATEGORIAS, TALLAS } from '../lib/constants'
 import type { Producto, ProductoInput } from '../types'
@@ -12,8 +12,6 @@ interface Props {
   onSubmit: (data: ProductoInput) => void
   onCancel: () => void
 }
-
-const BUCKET = 'products'
 
 const VACIO: ProductoInput = {
   codigo_qr:    '',
@@ -79,7 +77,9 @@ export default function ProductoForm({ inicial, codigoPrecargado, guardando, onS
   const onImagenSeleccionada = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
-    if (file.size > 5 * 1024 * 1024) { toast('La imagen no puede superar 5 MB', 'error'); return }
+    // Las fotos se comprimen al guardar, por eso se admiten fotos grandes del celular
+    if (file.size > 15 * 1024 * 1024) { toast('La imagen no puede superar 15 MB', 'error'); e.target.value = ''; return }
+    if (!file.type.startsWith('image/')) { toast('El archivo no es una imagen', 'error'); e.target.value = ''; return }
     if (imagenPreview?.startsWith('blob:')) URL.revokeObjectURL(imagenPreview)
     setImagenArchivo(file)
     setImagenPreview(URL.createObjectURL(file))
@@ -102,30 +102,23 @@ export default function ProductoForm({ inicial, codigoPrecargado, guardando, onS
     }
     if (!trimmed.codigo_qr || !trimmed.nombre) return
 
-    let imagenUrl: string | null = inicial?.imagen_url ?? null
+    // Respeta "Quitar imagen": f.imagen_url queda en null en ese caso
+    let imagenUrl: string | null = f.imagen_url ?? null
 
     if (imagenArchivo) {
       setSubiendoImg(true)
-      const safe = trimmed.codigo_qr.replace(/[^a-zA-Z0-9]/g, '_')
-      const ext  = imagenArchivo.name.split('.').pop() ?? 'jpg'
-      const path = `${safe}_${Date.now()}.${ext}`
-
-      const { data: upData, error: upErr } = await supabase.storage
-        .from(BUCKET)
-        .upload(path, imagenArchivo, { upsert: true, contentType: imagenArchivo.type })
-
-      setSubiendoImg(false)
-
-      if (upErr) {
-        toast(
-          upErr.message.includes('Bucket not found')
-            ? 'Bucket "products" no encontrado — ejecuta la migración SQL v2.'
-            : upErr.message,
-          'error'
-        )
+      try {
+        // Comprime antes de subir: menos almacenamiento y menos descarga (Egress)
+        const comprimida = await comprimirImagen(imagenArchivo, 1200, 0.8)
+        const { url, error } = await subirImagen(comprimida, 'productos')
+        if (error || !url) { toast(error ?? 'No se pudo subir la imagen', 'error'); return }
+        imagenUrl = url
+      } catch (err) {
+        toast((err as Error).message || 'No se pudo procesar la imagen', 'error')
         return
+      } finally {
+        setSubiendoImg(false)
       }
-      imagenUrl = supabase.storage.from(BUCKET).getPublicUrl(upData.path).data.publicUrl
     }
 
     onSubmit({ ...trimmed, imagen_url: imagenUrl })
@@ -192,7 +185,7 @@ export default function ProductoForm({ inicial, codigoPrecargado, guardando, onS
           className="input"
           value={f.nombre}
           onChange={(e) => set('nombre', e.target.value)}
-          placeholder="Hoodie Oversize Seven"
+          placeholder="Vestido Midi Rosa"
         />
       </div>
 

@@ -1,5 +1,5 @@
 -- ============================================================================
--- URBAN SEVEN · CRM + POS · Esquema de base de datos (Supabase / PostgreSQL)
+-- MIKA STORE · CRM + POS · Esquema de base de datos (Supabase / PostgreSQL)
 -- Ejecutar en: Supabase Dashboard > SQL Editor (proyecto gwxksyrpgjfehcfezlhd)
 -- Orden: este archivo es idempotente y se puede correr completo de una vez.
 -- ============================================================================
@@ -408,15 +408,15 @@ create policy "detalle_insert" on public.detalle_ventas
   );
 
 -- ---------------------------------------------------------------------------
--- 10. Datos de ejemplo (opcional — comenta si no los quieres)
+-- 10. Datos de ejemplo de la tienda anterior (desactivados para no mezclarlos con Mika Store)
 -- ---------------------------------------------------------------------------
-insert into public.productos (codigo_qr, nombre, categoria, talla, color, precio_compra, precio_venta, stock, stock_minimo)
-values
-  ('US-HOODIE-001', 'Hoodie Oversize Seven', 'Hoodies', 'M', 'Negro',  45.00, 99.90, 12, 3),
-  ('US-TEE-014',     'Polo Box Logo',          'Polos',   'L', 'Hueso',  18.00, 49.90, 25, 5),
-  ('US-CARGO-007',   'Pantalón Cargo Urbano',  'Pantalones','32','Verde Militar', 60.00, 139.90, 8, 2),
-  ('US-CAP-003',     'Gorra Trucker 07',       'Accesorios','U','Naranja', 12.00, 39.90, 4, 3)
-on conflict (codigo_qr) do nothing;
+-- insert into public.productos (codigo_qr, nombre, categoria, talla, color, precio_compra, precio_venta, stock, stock_minimo)
+-- values
+--   ('US-HOODIE-001', 'Hoodie Oversize Seven', 'Hoodies', 'M', 'Negro',  45.00, 99.90, 12, 3),
+--   ('US-TEE-014',     'Polo Box Logo',          'Polos',   'L', 'Hueso',  18.00, 49.90, 25, 5),
+--   ('US-CARGO-007',   'Pantalón Cargo Urbano',  'Pantalones','32','Verde Militar', 60.00, 139.90, 8, 2),
+--   ('US-CAP-003',     'Gorra Trucker 07',       'Accesorios','U','Naranja', 12.00, 39.90, 4, 3)
+-- on conflict (codigo_qr) do nothing;
 
 -- ============================================================================
 -- FIN DEL ESQUEMA

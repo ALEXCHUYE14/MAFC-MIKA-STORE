@@ -3,6 +3,9 @@ import { supabase } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../components/Toast'
 import TicketModal from '../components/TicketModal'
+import DevolucionModal from '../components/DevolucionModal'
+import { Link } from 'react-router-dom'
+import { descargarCSV, mensajeError, num } from '../lib/db'
 import { money, fechaLarga, hora, folio } from '../utils/format'
 import type { Producto, TicketData, VentaConDetalle } from '../types'
 
@@ -18,6 +21,7 @@ export default function Ventas() {
   const [modo,      setModo]      = useState<Modo>('lista')
   const [ticket,    setTicket]    = useState<TicketData | null>(null)
   const [expandida, setExpandida] = useState<string | null>(null)
+  const [devolver,  setDevolver]  = useState<VentaConDetalle | null>(null)
 
   const cargar = async () => {
     setCargando(true)
@@ -44,8 +48,9 @@ export default function Ventas() {
     [ventas]
   )
 
+  // Ventas netas: total cobrado menos devoluciones
   const totalPeriodo = useMemo(
-    () => ventasCompletadas.reduce((s, v) => s + v.total, 0),
+    () => ventasCompletadas.reduce((s, v) => s + num(v.total) - num(v.monto_devuelto), 0),
     [ventasCompletadas]
   )
 
@@ -76,9 +81,9 @@ export default function Ventas() {
     : 0
 
   const anular = async (v: VentaConDetalle) => {
-    if (!confirm(`¿Anular la venta ${folio(v.correlativo)}? Se repondrá el stock.`)) return
+    if (!confirm(`¿Anular la venta ${folio(v.correlativo)}? Se repondrá el stock y se descontará de la caja.`)) return
     const { error } = await supabase.rpc('anular_venta', { p_venta_id: v.id })
-    if (error) toast(error.message, 'error')
+    if (error) toast(mensajeError(error), 'error')
     else { toast('Venta anulada y stock repuesto', 'ok'); void cargar() }
   }
 
@@ -112,8 +117,22 @@ export default function Ventas() {
 
   const filtroLabels: Record<Filtro, string> = { hoy: 'Hoy', semana: '7 días', todas: 'Todo' }
 
+  const exportar = () => {
+    if (ventas.length === 0) { toast('No hay ventas para exportar', 'info'); return }
+    descargarCSV(
+      `ventas-${filtro}-${new Date().toISOString().slice(0, 10)}.csv`,
+      ['Ticket', 'Fecha', 'Estado', 'Método', 'Ítems', 'Descuento %', 'Descuento S/', 'Total S/', 'Devuelto S/', 'Neto S/'],
+      ventas.map((v) => [
+        folio(v.correlativo), fechaLarga(v.created_at), v.estado, v.metodo_pago,
+        v.detalle_ventas.map((d) => `${d.cantidad}x ${d.nombre} (${d.talla ?? ''}/${d.color ?? ''})`).join(' | '),
+        num(v.descuento_pct), num(v.descuento_monto), num(v.total), num(v.monto_devuelto),
+        v.estado === 'completada' ? num(v.total) - num(v.monto_devuelto) : 0
+      ])
+    )
+  }
+
   return (
-    <div className="max-w-3xl space-y-5">
+    <div className="max-w-4xl space-y-5">
 
       {/* ── Encabezado ── */}
       <div className="flex items-end justify-between gap-3 flex-wrap">
@@ -123,6 +142,9 @@ export default function Ventas() {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          <button onClick={exportar} className="btn-ghost !py-2 !text-xs gap-1.5" title="Descargar para Excel">
+            <DownloadIcon /> Excel
+          </button>
           {/* Toggle lista / reportes */}
           <div className="flex gap-0.5 p-1 rounded-xl"
             style={{ background: 'var(--c-surface-sm)', border: '1px solid var(--c-border)' }}>
@@ -197,6 +219,11 @@ export default function Ventas() {
                             -{v.descuento_pct}%
                           </span>
                         )}
+                        {num(v.monto_devuelto) > 0 && !anulada && (
+                          <span className="chip text-[10px] text-stone">
+                            Devuelto {money(num(v.monto_devuelto))}
+                          </span>
+                        )}
                         {anulada && (
                           <span className="chip text-danger text-[10px]"
                             style={{ borderColor: 'rgba(194,69,47,0.3)' }}>
@@ -227,6 +254,9 @@ export default function Ventas() {
                             <span className="text-stone">
                               {d.cantidad}× {d.nombre}
                               <span className="text-muted"> ({d.talla}/{d.color})</span>
+                              {(d.cantidad_devuelta ?? 0) > 0 && (
+                                <span className="text-warn text-xs"> · {d.cantidad_devuelta} devuelta(s)</span>
+                              )}
                             </span>
                             <span className="font-mono text-bone">{money(d.subtotal_linea)}</span>
                           </div>
@@ -249,7 +279,13 @@ export default function Ventas() {
                           className="btn-ghost flex-1 !py-2 !text-xs gap-1.5">
                           <PrintIcon /> Reimprimir
                         </button>
-                        {!anulada && (
+                        {!anulada && num(v.monto_devuelto) < num(v.total) && (
+                          <button onClick={() => setDevolver(v)}
+                            className="btn-ghost !py-2 !text-xs px-4">
+                            Devolución
+                          </button>
+                        )}
+                        {!anulada && num(v.monto_devuelto) === 0 && (
                           <button onClick={() => anular(v)}
                             className="btn-ghost !py-2 !text-xs text-danger hover:bg-danger/10 px-4">
                             Anular
@@ -309,6 +345,11 @@ export default function Ventas() {
               ))}
             </div>
 
+            <Link to="/reportes" className="card-interactive p-4 flex items-center justify-between">
+              <span className="text-sm font-semibold text-bone">Ver reportes avanzados por rango de fechas</span>
+              <span className="text-ember text-sm font-bold">→</span>
+            </Link>
+
             {/* Top productos */}
             <div className="card p-0 overflow-hidden">
               <div className="px-5 py-4" style={{ borderBottom: '1px solid var(--c-divider)' }}>
@@ -340,6 +381,8 @@ export default function Ventas() {
       )}
 
       <TicketModal open={!!ticket} onClose={() => setTicket(null)} ticket={ticket} />
+      <DevolucionModal venta={devolver} onClose={() => setDevolver(null)}
+        onHecho={() => { setDevolver(null); void cargar() }} />
     </div>
   )
 }
@@ -348,6 +391,14 @@ function PrintIcon() {
   return (
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
       <path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z" />
+    </svg>
+  )
+}
+
+function DownloadIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
     </svg>
   )
 }
