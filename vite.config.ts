@@ -7,7 +7,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['img/logo-mika.png', 'img/favicon-mika.png', 'img/mika-store-bg.png'],
+      includeAssets: ['img/logo-mika.png', 'img/favicon-mika.png', 'img/mika-store-bg.png', 'audio/scanner.mp3'],
       workbox: {
         // Limpia cachés de versiones antiguas cuando un nuevo SW activa.
         // Evita que los chunks JS del build anterior queden sirviendo

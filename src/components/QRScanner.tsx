@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Html5Qrcode } from 'html5-qrcode'
+import { precargarSonidoScan, sonarScan } from '../lib/scanSound'
 
 interface Props {
   onScan: (texto: string) => void
@@ -23,6 +24,7 @@ export default function QRScanner({ onScan, onClose, cooldown = 1500 }: Props) {
 
   useEffect(() => {
     let cancelado = false
+    precargarSonidoScan()
     const scanner = new Html5Qrcode(REGION_ID, { verbose: false })
     scannerRef.current = scanner
 
@@ -40,7 +42,8 @@ export default function QRScanner({ onScan, onClose, cooldown = 1500 }: Props) {
       const ahora = Date.now()
       if (texto === ultimo.current.texto && ahora - ultimo.current.t < cooldown) return
       ultimo.current = { texto, t: ahora }
-      if (navigator.vibrate) navigator.vibrate(40)
+      sonarScan()
+      try { if (navigator.vibrate) navigator.vibrate(40) } catch { /* noop */ }
       onScanRef.current(texto)
     }
 
