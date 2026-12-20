@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" fill="none">
+  <rect x="62" y="36" width="196" height="108" rx="2" fill="white"/>
+  <g fill="#111111">
+    <rect x="68" y="48" width="4" height="84"/>
+    <rect x="76" y="48" width="2" height="84"/>
+    <rect x="82" y="48" width="7" height="84"/>
+    <rect x="93" y="48" width="3" height="84"/>
+    <rect x="100" y="48" width="5" height="84"/>
+    <rect x="109" y="48" width="2" height="84"/>
+    <rect x="115" y="48" width="8" height="84"/>
+    <rect x="127" y="48" width="3" height="84"/>
+    <rect x="134" y="48" width="2" height="84"/>
+    <rect x="140" y="48" width="6" height="84"/>
+    <rect x="150" y="48" width="4" height="84"/>
+    <rect x="158" y="48" width="8" height="84"/>
+    <rect x="170" y="48" width="3" height="84"/>
+    <rect x="177" y="48" width="5" height="84"/>
+    <rect x="186" y="48" width="2" height="84"/>
+    <rect x="192" y="48" width="7" height="84"/>
+    <rect x="203" y="48" width="3" height="84"/>
+    <rect x="210" y="48" width="8" height="84"/>
+    <rect x="222" y="48" width="4" height="84"/>
+    <rect x="230" y="48" width="2" height="84"/>
+    <rect x="236" y="48" width="6" height="84"/>
+    <rect x="246" y="48" width="3" height="84"/>
+  </g>
+  <path d="M34 58V42a8 8 0 0 1 8-8h16M286 58V42a8 8 0 0 0-8-8h-16M34 122v16a8 8 0 0 0 8 8h16M286 122v16a8 8 0 0 1-8 8h-16"
+    stroke="#111111" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

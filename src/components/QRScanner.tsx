@@ -31,11 +31,12 @@ export default function QRScanner({ onScan, onClose, cooldown = 1500 }: Props) {
     const config = {
       fps: 12,
       qrbox: (w: number, h: number) => {
-        const min  = Math.min(w, h)
-        const size = Math.floor(min * 0.7)
-        return { width: size, height: size }
+        return {
+          width: Math.floor(w * 0.86),
+          height: Math.floor(Math.min(h * 0.34, 180))
+        }
       },
-      aspectRatio: 1.0
+      aspectRatio: 16 / 10
     }
 
     const handle = (texto: string) => {
@@ -49,7 +50,17 @@ export default function QRScanner({ onScan, onClose, cooldown = 1500 }: Props) {
 
     scanner
       .start({ facingMode: 'environment' }, config, handle, () => { /* sin match: ignorar */ })
-      .then(() => { if (!cancelado) setActivo(true) })
+      .then(() => {
+        if (cancelado) return
+        const region = document.getElementById(REGION_ID)
+        region?.querySelectorAll('video').forEach((video) => {
+          video.setAttribute('playsinline', 'true')
+          video.setAttribute('muted', 'true')
+          video.setAttribute('autoplay', 'true')
+          ;(video as HTMLVideoElement).playsInline = true
+        })
+        setActivo(true)
+      })
       .catch((e) => {
         if (cancelado) return
         setError(
@@ -69,17 +80,23 @@ export default function QRScanner({ onScan, onClose, cooldown = 1500 }: Props) {
 
   return (
     <div className="space-y-3">
-      <div className="relative rounded-xl2 overflow-hidden bg-black aspect-square border border-white/10">
+      <div className="relative rounded-xl2 overflow-hidden bg-black aspect-[16/10] border border-white/10">
         <div id={REGION_ID} className="w-full h-full [&_video]:object-cover [&_video]:!w-full [&_video]:!h-full" />
 
         {activo && !error && (
-          <div className="pointer-events-none absolute inset-0 grid place-items-center">
-            <div className="relative w-[70%] aspect-square">
-              <span className="absolute -top-px -left-px w-7 h-7 border-t-4 border-l-4 border-ember rounded-tl-lg" />
-              <span className="absolute -top-px -right-px w-7 h-7 border-t-4 border-r-4 border-ember rounded-tr-lg" />
-              <span className="absolute -bottom-px -left-px w-7 h-7 border-b-4 border-l-4 border-ember rounded-bl-lg" />
-              <span className="absolute -bottom-px -right-px w-7 h-7 border-b-4 border-r-4 border-ember rounded-br-lg" />
-              <div className="absolute inset-x-0 h-0.5 bg-ember/80 shadow-[0_0_12px_2px_rgb(var(--ember)/0.7)] animate-scan-line" />
+          <div className="scanner-overlay pointer-events-none absolute inset-0 grid place-items-center">
+            <div className="scanner-guides relative w-[86%] h-[34%] min-h-24">
+              <span className="absolute -top-px -left-px w-8 h-8 border-t-4 border-l-4 border-white/95 rounded-tl-lg" />
+              <span className="absolute -top-px -right-px w-8 h-8 border-t-4 border-r-4 border-white/95 rounded-tr-lg" />
+              <span className="absolute -bottom-px -left-px w-8 h-8 border-b-4 border-l-4 border-white/95 rounded-bl-lg" />
+              <span className="absolute -bottom-px -right-px w-8 h-8 border-b-4 border-r-4 border-white/95 rounded-br-lg" />
+              <img
+                src="/img/barcode-scanner.svg"
+                alt=""
+                aria-hidden="true"
+                className="absolute inset-0 m-auto h-[82%] w-[82%] object-contain opacity-90"
+              />
+              <div className="absolute inset-x-[12%] top-[18%] h-0.5 bg-ember shadow-[0_0_12px_3px_rgba(255,125,76,.85)] scanner-scan-line" />
             </div>
           </div>
         )}
@@ -97,7 +114,7 @@ export default function QRScanner({ onScan, onClose, cooldown = 1500 }: Props) {
       </div>
 
       <p className="text-center text-xs text-stone">
-        Apunta al código QR de la prenda para detectarlo automáticamente.
+        Apunta al código de barras o QR de la prenda. Mantén el código dentro del marco.
       </p>
 
       {onClose && (
