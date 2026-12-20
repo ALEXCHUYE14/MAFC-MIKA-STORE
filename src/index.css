@@ -420,6 +420,17 @@ html.dark .jersey-number {
   filter: drop-shadow(0 2px 10px rgba(0, 0, 0, .38));
 }
 
+.scanner-guides,
+.scanner-overlay,
+#qr-reader-region video {
+  -webkit-transform: translateZ(0);
+  transform: translateZ(0);
+}
+
+#qr-reader-region video {
+  object-fit: cover;
+}
+
 .scanner-scan-line {
   animation: scanner-sweep 1.8s ease-in-out infinite alternate;
 }
@@ -437,7 +448,8 @@ html.dark .jersey-number {
 .login-rise { animation: login-rise .6s cubic-bezier(.16,1,.3,1) both; }
 
 @media (prefers-reduced-motion: reduce) {
-  .login-rise { animation: none; }
+  .login-rise,
+  .scanner-scan-line { animation: none; }
 }
 
 /* Oculta la barra de desplazamiento sin desactivar el scroll (nav móvil) */

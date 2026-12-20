@@ -55,6 +55,7 @@ export default function QRScanner({ onScan, onClose, cooldown = 1500 }: Props) {
         const region = document.getElementById(REGION_ID)
         region?.querySelectorAll('video').forEach((video) => {
           video.setAttribute('playsinline', 'true')
+          video.setAttribute('webkit-playsinline', 'true')
           video.setAttribute('muted', 'true')
           video.setAttribute('autoplay', 'true')
           ;(video as HTMLVideoElement).playsInline = true
